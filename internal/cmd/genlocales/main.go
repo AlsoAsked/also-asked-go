@@ -82,6 +82,7 @@ func render(table *locales) ([]byte, error) {
 	b.WriteString("// Generated from conformance/spec/locales.json by internal/cmd/genlocales.\n\n")
 	b.WriteString("// The search language codes of the API.\nconst (\n")
 	for _, entry := range table.Language.Codes {
+		// LanguageId keeps "Id": "id" is Indonesian's language code, not an identifier, so the all-caps ID rule is waived.
 		writeConstant(&b, "Language", pascal(entry.Code), entry)
 	}
 	b.WriteString(")\n\n// The search region codes of the API.\nconst (\n")

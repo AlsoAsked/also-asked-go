@@ -30,6 +30,7 @@ All notable changes to this project are documented in this file. The format is b
 - The models' JSON tags are the API's wire names where a field maps one to one (`Account.PlanCredits` is
   `web_credits`, `PayAsYouGoCredits` is `api_credits`, `WebhookEvent.Type` is `event_type`), `coordinates` for the
   merged latitude and longitude, and `-` on `Meta`; `WebhookEvent.Format`, which the SDK derives, keeps `format`.
+- The locale generator says why `LanguageId` keeps `Id`: it is Indonesian's language code `id`, not an identifier.
 
 ### Fixed
 
