@@ -25,6 +25,8 @@ All notable changes to this project are documented in this file. The format is b
 
 - The conformance submodule moves to b29858b, whose names table lists the stub's names, so the names check reports
   no problems. `biome.json` is now in Biome's own multi-line format and Biome checks it again.
+- The conformance submodule moves to fc35551, which records the owner's answers to the stub step's questions and
+  makes `SearchInputs` a named type in every SDK.
 
 ### Fixed
 
