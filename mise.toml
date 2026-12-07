@@ -24,7 +24,7 @@ run = [
   "go generate ./...",
   "golangci-lint fmt",
   "cd examples && golangci-lint fmt --config ../.golangci.yml",
-  'files="$(git ls-files "*.json" ":!:biome.json")"; [ -z "$files" ] || biome format --write $files',
+  'files="$(git ls-files "*.json")"; [ -z "$files" ] || biome format --write $files',
 ]
 
 [tasks.lint]
@@ -37,8 +37,7 @@ run = [
   "rumdl check --config conformance/shared/.rumdl.toml .",
   "vale sync",
   "vale README.md CHANGELOG.md",
-  # biome.json itself is left out: sync_shared.py writes it on one line, which Biome would reformat.
-  'files="$(git ls-files "*.json" ":!:biome.json")"; [ -z "$files" ] || biome ci $files',
+  'files="$(git ls-files "*.json")"; [ -z "$files" ] || biome ci $files',
   "python3 conformance/tools/sync_shared.py --check .",
   "python3 conformance/ci/release/check_template.py .",
   "python3 conformance/tools/readme_check.py README.md --language go --pre-release",
