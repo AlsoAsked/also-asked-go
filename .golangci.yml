@@ -1,0 +1,187 @@
+# golangci-lint v2 configuration: research/go.md section 8 as written, with the changes plan section 3 lists
+# (gofumpt balance-calls on, misspell off because typos covers spelling, revive exported with checkPrivateReceivers
+# and checkPublicInterface, godoclint default all, generated files checked).
+version: "2"
+run:
+  go: "1.26"
+  tests: true
+  relative-path-mode: gomod
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - asasalint
+    - asciicheck
+    - bidichk
+    - bodyclose
+    - canonicalheader
+    - contextcheck
+    - copyloopvar
+    - depguard
+    - dupword
+    - durationcheck
+    - embeddedstructfieldcheck
+    - errchkjson
+    - errname
+    - errorlint
+    - exhaustive
+    - exptostd
+    - fatcontext
+    - forbidigo
+    - forcetypeassert
+    - gocheckcompilerdirectives
+    - gochecknoinits
+    - gocognit
+    - gocritic
+    - godoclint
+    - godot
+    - godox
+    - gomoddirectives
+    - gosec
+    - iface
+    - inamedparam
+    - intrange
+    - iotamixing
+    - ireturn
+    - makezero
+    - mirror
+    - modernize
+    - musttag
+    - nakedret
+    - nilerr
+    - nilnesserr
+    - nilnil
+    - noctx
+    - nolintlint
+    - nosprintfhostport
+    - paralleltest
+    - perfsprint
+    - predeclared
+    - reassign
+    - recvcheck
+    - revive
+    - sloglint
+    - tagliatelle
+    - testableexamples
+    - thelper
+    - tparallel
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - usetesting
+    - wastedassign
+    - whitespace
+  # Turned off, with reasons (research/go.md section 8): exhaustruct (the zero value is the default), varnamelen,
+  # wsl and nlreturn (style noise), lll (gofumpt plus long URLs), mnd (HTTP and time literals), gochecknoglobals
+  # (the sentinels and known-value tables are globals by design), wrapcheck (internal helpers wrap at the
+  # boundary), err113 (fmt.Errorf("%w: ...") is the pattern; errorlint covers comparisons), testpackage (both
+  # internal and _test packages), funlen and cyclop (gocognit is enough), fieldalignment (field order follows the
+  # API docs), misspell (typos covers spelling, plan section 3).
+  settings:
+    depguard:
+      rules:
+        stdlib-only:
+          files: ["!$test"]
+          allow: ["$gostd", "github.com/AlsoAsked/also-asked-go"]
+    errcheck:
+      check-type-assertions: true
+    exhaustive:
+      default-signifies-exhaustive: true
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^(fmt\.Print.*|print|println)$'
+        - pattern: '^log\.'
+        - pattern: '^os\.Exit$'
+        - pattern: '^os\.(Getenv|LookupEnv)$'
+          msg: "read ALSOASKED_API_KEY only in env.go"
+        - pattern: '^http\.(DefaultClient|DefaultTransport|Get|Post|Head)$'
+        - pattern: '^time\.Sleep$'
+          msg: "use sleepCtx so the context can cancel the wait"
+    gocognit:
+      min-complexity: 20
+    gocritic:
+      enable-all: true
+      disabled-checks: [whyNoLint]
+      settings:
+        hugeParam:
+          sizeThreshold: 256
+    godoclint:
+      default: all
+    godot:
+      scope: declarations
+    gomoddirectives:
+      toolchain-forbidden: true
+      go-version-pattern: '^1\.\d+\.0$'
+    govet:
+      enable-all: true
+      disable: [fieldalignment]
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      rules:
+        - name: exported
+          arguments: [checkPrivateReceivers, sayRepetitiveInsteadOfStutters, checkPublicInterface]
+        - name: package-comments
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: unexported-return
+        - name: var-naming
+        - name: receiver-naming
+        - name: modifies-value-receiver
+        - name: redundant-import-alias
+        - name: use-any
+        - name: deep-exit
+        - name: struct-tag
+        - name: import-shadowing
+        - name: comment-spacings
+        - name: unused-parameter
+        - name: unused-receiver
+        - name: early-return
+        - name: indent-error-flow
+        - name: superfluous-else
+        - name: defer
+        - name: datarace
+        - name: time-naming
+        - name: unreachable-code
+        - name: redefines-builtin-id
+        - name: confusing-naming
+        - name: unchecked-type-assertion
+    sloglint:
+      attr-only: true
+      no-global: all
+      context: scope
+    staticcheck:
+      checks: ["all"]
+    tagliatelle:
+      case:
+        rules:
+          json: snake
+  exclusions:
+    warn-unused: true
+    # Generated files are linted too, so godoclint checks locales_gen.go (plan section 3).
+    generated: disable
+    presets: [std-error-handling]
+    rules:
+      # Signature-only stub: every body panics, so no parameter or receiver is used yet. Remove this rule with the
+      # first real body.
+      - linters: [revive]
+        text: "^(unused-parameter|unused-receiver):"
+      # The command-line tools under internal/cmd report failure through their exit status.
+      - path: ^internal/cmd/
+        linters: [forbidigo]
+        text: "os\\.Exit"
+formatters:
+  enable: [gofumpt, goimports]
+  settings:
+    gofumpt:
+      extra:
+        group-params: true
+        clothe-returns: true
+        balance-calls: true
+    goimports:
+      local-prefixes: [github.com/AlsoAsked/also-asked-go]

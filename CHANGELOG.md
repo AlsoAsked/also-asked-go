@@ -5,3 +5,14 @@ All notable changes to this project are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Added
+
+- A signature-only stub of the v1 surface: `Client` with `NewClient` and `NewClientFromEnv`, the client, request,
+  wait and webhook options, `SearchOptions`, the models, the `Err...` sentinels and typed errors, `VerifyWebhook`,
+  `VerifyWebhookRequest` and the `alsoaskedtest` package. Every body panics with "not implemented", except
+  `APIError.Is` and the `Unwrap` methods, so `errors.Is` and `errors.As` already work.
+- `Language` and `Region` constants generated from the conformance repo's `locales.json` into `locales_gen.go`.
+- The conformance repo as a submodule at `conformance/`, the names check against its names table, a test that
+  every exported name and field has a doc comment, and golangci-lint, `go vet`, `go fix`, govulncheck and gorelease
+  through mise.

@@ -1,20 +1,94 @@
 [settings]
 minimum_release_age = "7d"
-
 # BEGIN shared
 [tools]
 actionlint = "1.7.12"
+gh = "2.106.0"
+rumdl = "0.3.9"
 shellcheck = "0.11.0"
+typos = "1.52.2"
+vale = "3.28.1"
 zizmor = "1.33.1"
 # END shared
+biome = "2.6.9"
+# The release binary, built with the newest Go the matrix tests; bumped in the same change as that Go (plan section 3).
+golangci-lint = "2.15.0"
+# Built from source by `go install` with the Go on PATH (setup-go in CI); the module checksum database checks them.
+"go:golang.org/x/vuln/cmd/govulncheck" = "1.10.0"
+# gorelease has no tags; the golang.org/x/exp pseudo-version of 2026-11-28, past the 7-day cooldown.
+"go:golang.org/x/exp/cmd/gorelease" = "0.0.0-20261128033645-f63ec7c7eed0"
+
+[tasks.fmt]
+description = "Format Go and JSON, and regenerate the locale constants"
+run = [
+  "go generate ./...",
+  "golangci-lint fmt",
+  "cd examples && golangci-lint fmt --config ../.golangci.yml",
+  'files="$(git ls-files "*.json" ":!:biome.json")"; [ -z "$files" ] || biome format --write $files',
+]
 
 [tasks.lint]
-description = "Lint the workflows"
+description = "Formatters in check mode, linters, type checks, docs and generated-file drift"
 run = [
-  'actionlint -shellcheck="$(mise which shellcheck)"',
-  "zizmor --offline .",
+  'actionlint -config-file conformance/shared/actionlint.yaml -shellcheck="$(mise which shellcheck)"',
+  # An empty GH_TOKEN makes zizmor try (and fail) to authenticate even offline.
+  '[ -n "${GH_TOKEN:-}" ] || unset GH_TOKEN; [ -n "${GITHUB_TOKEN:-}" ] || unset GITHUB_TOKEN; zizmor --offline --config conformance/shared/zizmor.yml .',
+  "typos --config conformance/shared/_typos.toml",
+  "rumdl check --config conformance/shared/.rumdl.toml .",
+  "vale sync",
+  "vale README.md CHANGELOG.md",
+  # biome.json itself is left out: sync_shared.py writes it on one line, which Biome would reformat.
+  'files="$(git ls-files "*.json" ":!:biome.json")"; [ -z "$files" ] || biome ci $files',
+  "python3 conformance/tools/sync_shared.py --check .",
+  "python3 conformance/ci/release/check_template.py .",
+  "python3 conformance/tools/readme_check.py README.md --language go --pre-release",
+  "python3 conformance/tools/snippets.py check --language go --target README.md --no-coverage",
+  "go run ./internal/cmd/genlocales -check",
+  "golangci-lint config verify",
+  "golangci-lint fmt --diff",
+  "golangci-lint run ./...",
+  "go vet ./...",
+  "go fix -diff ./...",
+  "go mod tidy -diff",
+  "go mod verify",
+  # Zero dependencies: the module graph is the module itself.
+  'test "$(go list -m all)" = github.com/AlsoAsked/also-asked-go',
+]
+
+[tasks.test]
+description = "The tests with the race detector, the doc-comment check included"
+run = "go test -race -count=1 ./..."
+
+[tasks.vuln]
+description = "govulncheck on the module (stdlib findings decide the README's minimum patch release)"
+run = "govulncheck ./..."
+
+[tasks.apidiff]
+description = "Report-only API check: gorelease against no base, since no tag exists yet"
+run = "gorelease -base=none"
+
+[tasks.names]
+description = "The names check: the go/doc extractor, then conformance/tools/surface.py"
+run = [
+  "mkdir -p .names",
+  "go run ./internal/cmd/surface > .names/surface.json",
+  "python3 conformance/tools/surface.py check --language go --actual .names/surface.json",
+]
+
+[tasks.examples]
+description = "Build and vet the examples module (its own go.mod, outside the SDK module)"
+dir = "examples"
+run = [
+  "golangci-lint fmt --config ../.golangci.yml --diff",
+  "go vet ./...",
+  "go build ./...",
+  "go mod tidy -diff",
 ]
 
 [tasks.check]
 description = "Run every check CI runs on a push"
-depends = ["lint"]
+depends = ["lint", "test", "vuln", "apidiff", "names", "examples"]
+
+[tasks.sync-shared]
+description = "Copy the shared blocks of mise.toml, .editorconfig and .gitattributes into this repo"
+run = "python3 conformance/tools/sync_shared.py --write ."
