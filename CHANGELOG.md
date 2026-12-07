@@ -18,6 +18,8 @@ All notable changes to this project are documented in this file. The format is b
   through mise.
 - The README draft, with the quick start, error and `net/http` webhook examples it copies from the nested
   `examples` module.
+- CI on push: lint, tests with the race detector on Go 1.26 and 1.27, govulncheck on both, the report-only
+  gorelease run, the names check and the examples build.
 
 ### Fixed
 
