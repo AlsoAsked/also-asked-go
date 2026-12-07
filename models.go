@@ -10,9 +10,9 @@ import (
 // and WaitForSearch return it and as a webhook event carries it.
 //
 // Fields the API can send as null are pointers, nil when null or missing. The
-// JSON tags are the snake_case of the Go names: the SDK's own form for storing
-// a search, which differs from the wire form (Coordinates is one field, and
-// Meta is never serialised).
+// JSON tags are the API's wire names, except that Coordinates is one field,
+// coordinates, in place of the wire's latitude and longitude, and Meta is never
+// serialised.
 type Search struct {
 	// ID is the search ID.
 	ID string `json:"id"`
@@ -197,10 +197,10 @@ type Account struct {
 	Credits int64 `json:"credits"`
 	// PlanCredits are the plan's credits (wire name web_credits), which reset at
 	// CreditsResetAt.
-	PlanCredits int64 `json:"plan_credits"`
+	PlanCredits int64 `json:"web_credits"`
 	// PayAsYouGoCredits are the pay-as-you-go credits (wire name api_credits),
 	// which don't reset.
-	PayAsYouGoCredits int64 `json:"pay_as_you_go_credits"`
+	PayAsYouGoCredits int64 `json:"api_credits"`
 	// CreditsResetAt is when the plan's credits next reset.
 	CreditsResetAt time.Time `json:"credits_reset_at"`
 	// RegisteredAt is when the account was registered.
@@ -273,11 +273,12 @@ type WebhookEvent struct {
 	// EventID identifies the event; the same on every retry of a delivery, so
 	// deduplicate on it. Nil for a v1 body.
 	EventID *string `json:"event_id,omitzero"`
-	// Format is the body format, v1.1 or v1.
+	// Format is the body format, v1.1 or v1. The SDK derives it (v1.1 when the
+	// body has an event_id), so its JSON name is the SDK's own.
 	Format WebhookFormat `json:"format"`
-	// Type is the signed body's event type; nil for a v1 body. Branch on
-	// Search.Status, not on it.
-	Type *WebhookEventType `json:"type,omitzero"`
+	// Type is the signed body's event type (wire name event_type); nil for a v1
+	// body. Branch on Search.Status, not on it.
+	Type *WebhookEventType `json:"event_type,omitzero"`
 	// Environment is the API the search was made on; nil for a v1 body. Ignore
 	// events from the environment your app isn't set up for, because one signing
 	// key signs both.
