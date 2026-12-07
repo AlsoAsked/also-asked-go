@@ -16,3 +16,7 @@ All notable changes to this project are documented in this file. The format is b
 - The conformance repo as a submodule at `conformance/`, the names check against its names table, a test that
   every exported name and field has a doc comment, and golangci-lint, `go vet`, `go fix`, govulncheck and gorelease
   through mise.
+
+### Fixed
+
+- `SECURITY.md` writes the email address in angle brackets, as the Markdown lint asks.
