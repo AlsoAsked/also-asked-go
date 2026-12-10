@@ -35,6 +35,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 - The locale generator says why `LanguageId` keeps `Id`: it is Indonesian's language code `id`, not an identifier.
 - The `StartSearch` and `WithMaxRetries` doc comments say only a 409 with the `idempotency_key_in_progress` status is
   waited out, as contract v1.1.15 requires; any other 409 is never retried.
+- The conformance submodule moves to the contract-v1.1.15 tag, and the shared files (`.gitattributes`, `.vale.ini`)
+  are synced from it.
 
 ### Fixed
 
