@@ -154,7 +154,8 @@ func (c *Client) PerformSearch(
 // error's IdempotencyKey, before its RetryBefore.
 //
 // Worst case under the defaults: about 2.8 minutes to the last response
-// headers, a 409's 15-second budget included.
+// headers, the 15-second budget of an idempotency_key_in_progress 409 included.
+// Any other 409 is never retried.
 func (c *Client) StartSearch(
 	ctx context.Context, terms []string, options *SearchOptions, opts ...RequestOption,
 ) (*Search, error) {

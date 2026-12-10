@@ -35,7 +35,8 @@ func WithRequestTimeout(timeout time.Duration) ClientOption {
 }
 
 // WithMaxRetries sets how many times a request is retried after no response, a
-// 5xx or a 429; 0 turns retries off. 409 retries don't count. Default: 2.
+// 5xx or a 429; 0 turns retries off. idempotency_key_in_progress 409 retries
+// don't count. Default: 2.
 func WithMaxRetries(maxRetries int) ClientOption {
 	panic(notImplemented)
 }

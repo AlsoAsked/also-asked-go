@@ -33,6 +33,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   `web_credits`, `PayAsYouGoCredits` is `api_credits`, `WebhookEvent.Type` is `event_type`), `coordinates` for the
   merged latitude and longitude, and `-` on `Meta`; `WebhookEvent.Format`, which the SDK derives, keeps `format`.
 - The locale generator says why `LanguageId` keeps `Id`: it is Indonesian's language code `id`, not an identifier.
+- The `StartSearch` and `WithMaxRetries` doc comments say only a 409 with the `idempotency_key_in_progress` status is
+  waited out, as contract v1.1.15 requires; any other 409 is never retried.
 
 ### Fixed
 
