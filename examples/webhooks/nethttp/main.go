@@ -1,4 +1,3 @@
-// snippet:start webhooks_nethttp helper.verifyWebhook.request
 package main
 
 import (
@@ -23,7 +22,16 @@ func main() {
 			log.Printf("search %s changed", searchID)
 		}
 	}()
-	http.HandleFunc("POST /webhooks/alsoasked", func(w http.ResponseWriter, r *http.Request) {
+	http.HandleFunc("POST /webhooks/alsoasked", webhookHandler(client, signingKey, jobs))
+	server := &http.Server{Addr: "127.0.0.1:3000", ReadHeaderTimeout: 10 * time.Second}
+	log.Fatal(server.ListenAndServe())
+}
+
+// snippet:start webhooks_nethttp helper.verifyWebhook.request
+
+// webhookHandler verifies a delivery and queues its search ID on jobs.
+func webhookHandler(client *alsoasked.Client, signingKey string, jobs chan<- string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		// net/http sets no body limit; VerifyWebhookRequest reads at most 1 GiB (WithMaxBodyBytes changes it).
 		event, err := alsoasked.VerifyWebhookRequest(r, signingKey)
 		if err != nil {
@@ -43,9 +51,7 @@ func main() {
 		default:
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}
-	})
-	server := &http.Server{Addr: "127.0.0.1:3000", ReadHeaderTimeout: 10 * time.Second}
-	log.Fatal(server.ListenAndServe())
+	}
 }
 
 // webhookErrorStatus answers a delivery VerifyWebhookRequest refused.

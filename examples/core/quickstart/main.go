@@ -14,22 +14,25 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	search, err := client.PerformSearch(context.Background(), []string{"how to brew coffee"}, nil)
+	search, err := client.PerformSearch(
+		context.Background(),
+		[]string{"how to brew coffee"},
+		&alsoasked.SearchOptions{Language: "en", Region: "gb"},
+	)
 	if err != nil {
 		log.Fatal(err)
 	}
 	for _, query := range search.Queries {
-		if query.IsSuccess() {
-			fmt.Println(query.Term)
-			for result := range query.ResultsDepthFirst() {
-				fmt.Println("  " + result.Question)
-			}
-		} else {
-			fmt.Printf("%s: %s\n", query.Term, query.Status)
+		fmt.Println(query.Term)
+		if !query.IsSuccess() {
+			fmt.Println("  status:", query.Status)
+		}
+		for result := range query.ResultsDepthFirst() {
+			fmt.Println("  " + result.Question)
 		}
 	}
 	if credits := search.Meta.Credits; credits != nil {
-		fmt.Println("credits:", *credits)
+		fmt.Println("Credits left:", *credits)
 	}
 }
 

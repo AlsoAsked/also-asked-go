@@ -37,6 +37,19 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   waited out, as contract v1.1.15 requires; any other 409 is never retried.
 - The conformance submodule moves to the contract-v1.1.15 tag, and the shared files (`.gitattributes`, `.vale.ini`)
   are synced from it.
+- The README follows the new template of the conformance contract (v1.1.18): eleven short sections
+  led by tasks. The network notes, the blocking times, the large-body figures, the webhook delivery facts and the
+  retry and queue-job notes leave it for the SDK's docs page; the supported versions and the release verification move
+  to SECURITY.md. The link to the API documentation's `llms.txt` is gone.
+- Every runnable README block is still an example region. New in the nested `examples` module:
+  `core/search_options`, `core/start_and_wait`, `core/catch_errors`, `core/idempotency_key`, `core/configuration` and
+  `core/sign_webhook`. `core/quickstart` matches the TypeScript SDK's quick start: its term, language, region and printed lines. `core/handle_errors`
+  stays as an example, but the README no longer copies it.
+- The regions of the six short examples start inside `main`, so the README shows each example's body without the
+  package clause, the imports and the client's construction, which the quick start shows once. The `net/http`
+  example's handler is the function `webhookHandler`, and its region holds that function and `webhookErrorStatus`.
+- The conformance submodule moves from contract-v1.1.15 to the contract-v1.1.18 tag, which holds this template, its
+  README check and the mock sessions of the new examples.
 
 ### Fixed
 
