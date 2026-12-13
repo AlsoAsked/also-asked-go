@@ -1,6 +1,7 @@
 package alsoasked
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -37,8 +38,8 @@ var (
 	// ErrIdempotencyKeyMismatch matches an idempotency_key_mismatch 422: the key
 	// was used for a different search. Use a new key.
 	ErrIdempotencyKeyMismatch = errors.New("alsoasked: idempotency key mismatch")
-	// ErrRateLimit matches a rate_limit_exceeded response and any 429;
-	// [APIError.RetryAfter] says how long to wait.
+	// ErrRateLimit matches a rate_limit_exceeded response and any 429, whatever
+	// its body; [APIError.RetryAfter] says how long to wait.
 	ErrRateLimit = errors.New("alsoasked: rate limit exceeded")
 	// ErrServer matches an internal_server 500: the request created no charged
 	// search, or its incomplete terms were set to error and refunded.
@@ -65,8 +66,12 @@ var sentinelByType = map[string]error{
 
 // APIError is an error response from the API, or from Cloudflare, a load
 // balancer or nginx in front of it. Match its type with [errors.Is] and the Err
-// sentinels; a response with no type or an unknown one matches none of them,
-// except that any 429 matches [ErrRateLimit].
+// sentinels; a response with no type or an unknown one matches none of them.
+// Any 429 matches [ErrRateLimit] and no other sentinel, whatever its body's
+// type, which Type keeps.
+//
+// A response header that is missing, sent more than once or unusable counts as
+// absent: its field is "" or nil.
 type APIError struct {
 	// Type is the error type, the body's status field when it is a string; "" when
 	// the response had none.
@@ -92,8 +97,8 @@ type APIError struct {
 	RayIDs []string
 	// Attempts is the number of attempts sent.
 	Attempts int
-	// RetryAfter is the last response's Retry-After, skew-free; nil when it had
-	// none.
+	// RetryAfter is the last response's Retry-After, skew-free and clamped to 0
+	// to 365 days; nil when it had none or it was unparsable.
 	RetryAfter *time.Duration
 	// RateLimit is the last response's rate-limit window; nil when any of its
 	// headers was missing.
@@ -105,7 +110,7 @@ type APIError struct {
 	IdempotencyKey string
 	// SearchID is the search the call was waiting on; "" when it wasn't known.
 	SearchID string
-	// ContentType is an untyped response's Content-Type.
+	// ContentType is an untyped response's Content-Type; "" when it had none.
 	ContentType string
 	// BodyExcerpt is the start of an untyped response's body, at most 500 code
 	// points.
@@ -122,18 +127,21 @@ func (e *APIError) Error() string {
 
 // Is reports whether target is the sentinel for the error's type, so
 // [errors.Is] with alsoasked.ErrValidation matches; any 429 matches
-// [ErrRateLimit].
+// [ErrRateLimit] and no other sentinel.
 func (e *APIError) Is(target error) bool {
-	if e.StatusCode == http.StatusTooManyRequests && target == ErrRateLimit {
-		return true
+	if e.StatusCode == http.StatusTooManyRequests {
+		return target == ErrRateLimit
 	}
 	sentinel, ok := sentinelByType[e.Type]
 	return ok && sentinel == target
 }
 
 // ConfigurationError is a bad API key, an unknown key prefix, an environment
-// that doesn't match the key, a blank webhook signing key or an option the HTTP
-// stack can't honour. Its message never contains a key.
+// that doesn't match the key, a base URL or option value [NewClient] refuses,
+// a webhook signing key that is empty or whose first or last character is a
+// space or outside printable ASCII, an option the HTTP stack can't honour, or a
+// call on a client after [Client.Close]. Its message never contains a key or a
+// base URL's userinfo.
 type ConfigurationError struct {
 	// RequestID is always "": no request was sent.
 	RequestID string
@@ -184,7 +192,9 @@ func (e *InvalidArgumentError) Error() string {
 }
 
 // UnexpectedResponseError is a 3xx (redirects are never followed), or a
-// complete 2xx body that isn't JSON or doesn't decode.
+// complete 2xx body that isn't JSON or doesn't decode: one that starts with a
+// UTF-8 byte order mark, has an id that is missing or isn't a JSON string, or
+// has a Content-Encoding the SDK can't decode.
 type UnexpectedResponseError struct {
 	// StatusCode is the HTTP status.
 	StatusCode int
@@ -295,6 +305,10 @@ func (e *APITimeoutError) Unwrap() error {
 // without paying twice, call PerformSearch (or StartSearch) again with
 // SearchInputs.Terms in the same order, SearchInputs.Options and
 // SearchOptions.IdempotencyKey set to IdempotencyKey, before RetryBefore.
+//
+// It doesn't wrap the last attempt's error, which is Cause: [errors.Is] with
+// an Err sentinel and [errors.As] to [*APIError] never match it, so a retry
+// loop built on the sentinels can't resend the search without its key.
 type SearchOutcomeUnknownError struct {
 	// IdempotencyKey is the key the search was sent with; resend with it.
 	IdempotencyKey string
@@ -324,8 +338,13 @@ type SearchOutcomeUnknownError struct {
 	SearchID string
 	// Retryable is always false: resend with IdempotencyKey instead.
 	Retryable bool
+	// Cause is the last attempt's error: an [*APIError], an
+	// [*UnexpectedResponseError], an [*APIConnectionError] or an
+	// [*APITimeoutError]. Unwrap doesn't return it.
+	Cause error
 
-	cause error
+	// ctxErr is ctx.Err() when the call ended by its context, else nil.
+	ctxErr error
 }
 
 // Error returns the message, which gives the safe resend and RetryBefore.
@@ -333,10 +352,16 @@ func (e *SearchOutcomeUnknownError) Error() string {
 	panic(notImplemented)
 }
 
-// Unwrap returns the last attempt's error: an [*APIError], an
-// [*APIConnectionError] or an [*APITimeoutError].
+// Unwrap returns [context.Canceled] or [context.DeadlineExceeded] when the call
+// ended by its context, and nil otherwise. It never returns Cause.
 func (e *SearchOutcomeUnknownError) Unwrap() error {
-	return e.cause
+	if errors.Is(e.ctxErr, context.Canceled) {
+		return context.Canceled
+	}
+	if errors.Is(e.ctxErr, context.DeadlineExceeded) {
+		return context.DeadlineExceeded
+	}
+	return nil
 }
 
 // SearchWaitTimeoutError means [WithWaitTimeout] or ctx's deadline passed while
@@ -422,8 +447,9 @@ func (e *WebhookVerificationError) Error() string {
 }
 
 // WebhookMalformedBodyError means an authentic webhook body is empty, not a
-// JSON object, or can't be decoded. Answer it with a 2xx and log it: a retry
-// rebuilds the same body.
+// JSON object, or can't be decoded: one that starts with a UTF-8 byte order
+// mark, or whose event_id or id isn't a JSON string, included. Answer it with a
+// 2xx and log it: a retry rebuilds the same body.
 type WebhookMalformedBodyError struct {
 	// RequestID is always "": webhook deliveries have no request ID.
 	RequestID string
@@ -447,7 +473,8 @@ func (e *WebhookMalformedBodyError) Error() string {
 }
 
 // WebhookBodyTooLargeError means [VerifyWebhookRequest] read more than its body
-// cap; answer it with 413 and log it.
+// cap, which it checks before the signature headers; answer it with 413 and log
+// it.
 type WebhookBodyTooLargeError struct {
 	// MaxBodyBytes is the cap that was exceeded.
 	MaxBodyBytes int64

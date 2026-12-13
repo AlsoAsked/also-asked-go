@@ -9,10 +9,12 @@ import (
 // Search is a search with its queries, as GetSearch, PerformSearch, StartSearch
 // and WaitForSearch return it and as a webhook event carries it.
 //
-// Fields the API can send as null are pointers, nil when null or missing. The
-// JSON tags are the API's wire names, except that Coordinates is one field,
-// coordinates, in place of the wire's latitude and longitude, and Meta is never
-// serialised.
+// Fields the API can send as null are pointers, nil when null or missing. A
+// timestamp decodes only from an RFC 3339 date-time with Z or an offset, in
+// UTC; any other form counts as missing: nil, or the Unix epoch where the field
+// isn't a pointer. The JSON tags are the API's wire names, except that
+// Coordinates is one field, coordinates, in place of the wire's latitude and
+// longitude, and Meta is never serialised.
 type Search struct {
 	// ID is the search ID.
 	ID string `json:"id"`
@@ -43,7 +45,8 @@ type Search struct {
 	CachedAt *time.Time `json:"cached_at,omitzero"`
 	// Queries holds one query per unique term, empty while the search runs and on a
 	// deleted search. Match queries to terms by [Query.Term], not by index: the
-	// server trims terms and merges equal ones.
+	// server trims terms and merges those that become equal. It refuses
+	// identical terms instead, with an [*APIError] matching [ErrValidation].
 	Queries []Query `json:"queries"`
 	// Meta is the response metadata of the call that returned the search; nil on a
 	// search parsed from a webhook.
@@ -52,7 +55,9 @@ type Search struct {
 
 // IsComplete reports whether the search is complete: its status is success,
 // no_results or error, or, for a status this version doesn't know, the API sent
-// its queries. A complete search can still hold failed queries.
+// its queries. [SearchStatusQueueing], [SearchStatusPending],
+// [SearchStatusRunning] and [SearchStatusFetching] are never complete, even
+// with queries. A complete search can still hold failed queries.
 func (s *Search) IsComplete() bool {
 	panic(notImplemented)
 }
@@ -127,8 +132,9 @@ type Query struct {
 	// characters at the start and end. Trim your terms before matching queries to
 	// them.
 	Term string `json:"term"`
-	// Status is the raw query status. Use [Query.IsSuccess] rather than comparing
-	// it with a list of constants.
+	// Status is the raw query status; "" when the API sent none, as a v1 webhook
+	// body does for a query without results. Use [Query.IsSuccess] rather than
+	// comparing it with a list of constants.
 	Status QueryStatus `json:"status"`
 	// LanguageFallback is true when the server searched the region's default
 	// language instead; nil when the API didn't say.
@@ -249,7 +255,9 @@ type FieldError struct {
 
 // ResponseMeta is the metadata of a response: the IDs to give support, the
 // credits and the rate limit. On PerformSearch and WaitForSearch it is the last
-// response's, with IdempotencyKey and Replayed from the POST.
+// response's, with IdempotencyKey and Replayed from the POST. A header that is
+// missing, sent more than once or unusable counts as absent: its field is "" or
+// nil.
 type ResponseMeta struct {
 	// RequestID is the X-Request-Id header; "" when the response had none.
 	RequestID string `json:"request_id,omitzero"`
@@ -263,7 +271,9 @@ type ResponseMeta struct {
 	// IdempotencyKey is the key POST /search was sent with; "" for other calls.
 	IdempotencyKey string `json:"idempotency_key,omitzero"`
 	// Replayed is true when POST /search returned the search an earlier request
-	// with the same key created, without charging again.
+	// with the same key created, without charging again: the
+	// Idempotent-Replayed header, trimmed, is true in any case. It is false for
+	// any other value and on calls that sent no POST.
 	Replayed bool `json:"replayed,omitzero"`
 }
 
@@ -293,6 +303,7 @@ type WebhookEvent struct {
 type SearchInputs struct {
 	// Terms are the terms as sent, in order.
 	Terms []string `json:"terms"`
-	// Options are the options as sent, with IdempotencyKey set to the key used.
+	// Options are the options the call passed, as sent. Its IdempotencyKey is
+	// always "": the key is the error's IdempotencyKey.
 	Options SearchOptions `json:"options"`
 }

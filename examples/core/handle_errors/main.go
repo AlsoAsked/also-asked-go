@@ -26,8 +26,8 @@ func main() {
 // describe says what to do about err, with the IDs to give support and whether sending the same call again is
 // safe. Every error class has a branch, and the last return is the default for errors a later version adds.
 func describe(err error) (advice, requestID, rayID string, retryable bool) {
-	// Check SearchOutcomeUnknownError first: it wraps the last response's error, which can match a sentinel
-	// such as ErrServer although the search may have been created and charged.
+	// The search may have been created and charged. The last response's error is e.Cause, not in the chain, so
+	// no sentinel below matches it.
 	if e, ok := errors.AsType[*alsoasked.SearchOutcomeUnknownError](err); ok {
 		advice = "resend with the same terms in the same order and IdempotencyKey " + e.IdempotencyKey +
 			" before " + e.RetryBefore.Format(time.RFC3339)

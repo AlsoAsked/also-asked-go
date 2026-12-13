@@ -22,7 +22,9 @@ func SignWebhookForTesting(rawBody []byte, signingKey string, timestamp time.Tim
 }
 
 // SampleWebhookBody returns a new copy of a sample v1.1 webhook body: a
-// successful sandbox search, for handler tests with [SignWebhookForTesting].
+// search_succeeded event for a successful live search at depth 3, the exact
+// bytes of the conformance suite's full-success-depth-3-v1.1.json, for handler
+// tests with [SignWebhookForTesting].
 func SampleWebhookBody() []byte {
 	panic(notImplemented)
 }

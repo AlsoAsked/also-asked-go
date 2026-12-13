@@ -20,19 +20,22 @@ type Client struct {
 // aa-live- the live API, aa-sandbox- the sandbox. [WithBaseURL] turns that
 // inference and the prefix check off.
 //
-// It returns a [*ConfigurationError] for an empty key, a key with whitespace or
-// control characters, an unknown prefix without [WithBaseURL], a base URL that
-// isn't https (plain http is allowed only to a loopback host) or has no version
-// path, or a [WithEnvironment] that doesn't match the key. No error message
-// contains the key.
+// It returns a [*ConfigurationError] for an empty key, a key with whitespace,
+// control characters or any character outside printable ASCII, an unknown
+// prefix without [WithBaseURL], a base URL that [WithBaseURL] refuses, a
+// [WithEnvironment] that doesn't match the key, a [WithRequestTimeout] of zero
+// or below, a negative [WithMaxRetries] or [WithMaxRetryWait], or a
+// [WithUserAgentSuffix] that isn't printable ASCII. No error message contains
+// the key.
 func NewClient(apiKey string, opts ...ClientOption) (*Client, error) {
 	panic(notImplemented)
 }
 
 // NewClientFromEnv returns a client for the key in ALSOASKED_API_KEY. A
-// non-empty ALSOASKED_BASE_URL acts as [WithBaseURL], and a WithBaseURL in opts
-// wins over it. Errors are those of [NewClient]. The key is never read from the
-// environment anywhere else.
+// non-empty ALSOASKED_BASE_URL acts as [WithBaseURL], untrimmed, and a
+// WithBaseURL in opts wins over it, so ALSOASKED_BASE_URL is then not read.
+// Errors are those of [NewClient]. The key is never read from the environment
+// anywhere else.
 func NewClientFromEnv(opts ...ClientOption) (*Client, error) {
 	panic(notImplemented)
 }
@@ -46,6 +49,8 @@ func (c *Client) Environment() Environment {
 
 // Close releases the idle connections of the HTTP client the SDK created. It
 // never closes a client passed with [WithHTTPClient]. Calling it is optional.
+// After Close, every call returns a [*ConfigurationError] that says the client
+// is closed, and sends nothing, with an injected client too.
 func (c *Client) Close() error {
 	panic(notImplemented)
 }
@@ -110,8 +115,8 @@ func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...Requ
 
 // PerformSearch costs one credit per unique term without stored results at
 // depth 1 or 2, and four at depth 3; with Fresh, every term is charged. On the
-// sandbox every term costs sandbox credits, and terms that are equal after the
-// server's trimming count once.
+// sandbox every term costs sandbox credits, and terms that become equal only
+// after the server's trimming count once; identical terms are refused.
 //
 // PerformSearch creates a search (POST /search) and waits until it is complete,
 // unlike the API's operation of the same name: typically 15 to 30 seconds, and
@@ -122,7 +127,9 @@ func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...Requ
 // an error.
 //
 // terms is a non-empty ordered list; the SDK never trims, deduplicates or
-// rewrites terms. options may be nil.
+// rewrites terms. Identical terms are sent as given, and the server refuses
+// them with an [*APIError] matching [ErrValidation] on terms. options may be
+// nil.
 //
 // No usable response from POST /search after an ambiguous attempt is a
 // [*SearchOutcomeUnknownError]: the search may have been created and charged.
@@ -139,13 +146,14 @@ func (c *Client) PerformSearch(
 
 // StartSearch costs one credit per unique term without stored results at depth
 // 1 or 2, and four at depth 3; with Fresh, every term is charged. On the
-// sandbox every term costs sandbox credits, and terms that are equal after the
-// server's trimming count once.
+// sandbox every term costs sandbox credits, and terms that become equal only
+// after the server's trimming count once; identical terms are refused.
 //
 // StartSearch creates a search with async (POST /search) and returns at once:
 // the search isn't complete. Get the outcome from a webhook or
-// [Client.WaitForSearch]. terms is a non-empty ordered list; options may be
-// nil.
+// [Client.WaitForSearch]. terms is a non-empty ordered list, sent as given:
+// identical terms get an [*APIError] matching [ErrValidation]. options may be
+// nil. [WithWaitTimeout] doesn't apply: StartSearch has no wait limit.
 //
 // No usable response from POST /search after an ambiguous attempt is a
 // [*SearchOutcomeUnknownError]: the search may have been created and charged.
@@ -155,7 +163,9 @@ func (c *Client) PerformSearch(
 //
 // Worst case under the defaults: about 2.8 minutes to the last response
 // headers, the 15-second budget of an idempotency_key_in_progress 409 included.
-// Any other 409 is never retried.
+// Any other 409 is never retried. When ctx's deadline ends the call, the error
+// is a [*SearchOutcomeUnknownError] after an ambiguous attempt, the 429's
+// [*APIError] when it ends a 429 sleep, and an [*APITimeoutError] otherwise.
 func (c *Client) StartSearch(
 	ctx context.Context, terms []string, options *SearchOptions, opts ...RequestOption,
 ) (*Search, error) {
@@ -167,7 +177,8 @@ func (c *Client) StartSearch(
 // seconds, up to [WithWaitTimeout] (20 minutes by default) or ctx's deadline. A
 // deleted search is a [*SearchDeletedError], a missing one an [*APIError]
 // matching [ErrNotFound], and a wait that runs out a [*SearchWaitTimeoutError]
-// with the last search seen.
+// with the last search seen. The first GET is always sent and read, even with a
+// [WithWaitTimeout] of 0.
 func (c *Client) WaitForSearch(ctx context.Context, searchID string, opts ...WaitOption) (*Search, error) {
 	panic(notImplemented)
 }
@@ -181,19 +192,22 @@ func (c *Client) NewIdempotencyKey() string {
 }
 
 // SearchOptions are the optional inputs of [Client.PerformSearch] and
-// [Client.StartSearch]. The zero value of each field leaves the input out, so
-// the server's default applies; a nil *SearchOptions leaves them all out.
+// [Client.StartSearch]. A nil pointer field, or an empty Language or Region,
+// leaves the input out, so the server's default applies; a nil *SearchOptions
+// leaves them all out. A pointer field set to 0 or false sends that value.
 type SearchOptions struct {
 	// Language is the search language. Server default: en ([LanguageEn]).
 	Language Language `json:"language,omitzero"`
 	// Region is the search region. Server default: us ([RegionUS]).
 	Region Region `json:"region,omitzero"`
 	// Depth is the number of levels of questions, 1 to 3; depth 3 costs four
-	// credits per term. Server default: 2.
-	Depth int `json:"depth,omitzero"`
+	// credits per term. nil leaves the input out, and new(3) sends 3 (new with a
+	// value needs Go 1.26). Server default: 2.
+	Depth *int `json:"depth,omitzero"`
 	// Fresh refetches every term instead of using stored results, and charges every
-	// term. Server default: false.
-	Fresh bool `json:"fresh,omitzero"`
+	// term; new(true) turns it on. nil leaves the input out, and new(false) sends
+	// false. Server default: false.
+	Fresh *bool `json:"fresh,omitzero"`
 	// NotifyWebhooks sends the search's webhook events; new(false) turns them off
 	// (new with a value needs Go 1.26). Server default: true.
 	NotifyWebhooks *bool `json:"notify_webhooks,omitzero"`

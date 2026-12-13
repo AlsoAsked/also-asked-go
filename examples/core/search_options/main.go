@@ -17,7 +17,7 @@ func main() {
 	search, err := client.PerformSearch(
 		context.Background(),
 		[]string{"When to plant out broad beans?", "How to grow broad beans?"},
-		&alsoasked.SearchOptions{Language: alsoasked.LanguageEn, Region: alsoasked.RegionGB, Depth: 3},
+		&alsoasked.SearchOptions{Language: alsoasked.LanguageEn, Region: alsoasked.RegionGB, Depth: new(3)},
 	)
 	if err != nil {
 		log.Fatal(err)

@@ -21,29 +21,39 @@ func WithEnvironment(environment Environment) ClientOption {
 
 // WithBaseURL sets the API's base URL: an https origin plus the version path,
 // such as https://sandbox.alsoaskedapi.com/v1.1. Plain http is allowed only to
-// a loopback host. It turns off the key-prefix inference and check. Default:
-// from the key's prefix.
+// a loopback host as written: localhost, a four-part 127.x.y.z or [::1]. It
+// turns off the key-prefix inference and check. Default: from the key's prefix.
+//
+// The URL is never trimmed. After one trailing slash is removed, [NewClient]
+// returns a [*ConfigurationError] for a base URL with leading or trailing
+// whitespace, an empty path, a last path segment of v1 (use /v1.1), an empty
+// path segment, userinfo, a query or a fragment (even an empty one), an empty
+// or non-ASCII host, or a port outside 1 to 65535. The message never contains
+// the key or the userinfo.
 func WithBaseURL(baseURL string) ClientOption {
 	panic(notImplemented)
 }
 
 // WithRequestTimeout sets the time limit of each attempt, measured to the
-// response headers; when set, it applies to every request. Default: 130 seconds
-// for a synchronous POST /search, 30 seconds for everything else.
+// response headers; when set, it applies to every request. It must be positive:
+// zero or below is a [*ConfigurationError] from [NewClient]. Default: 130
+// seconds for a synchronous POST /search, 30 seconds for everything else.
 func WithRequestTimeout(timeout time.Duration) ClientOption {
 	panic(notImplemented)
 }
 
 // WithMaxRetries sets how many times a request is retried after no response, a
-// 5xx or a 429; 0 turns retries off. idempotency_key_in_progress 409 retries
-// don't count. Default: 2.
+// 5xx or a 429; 0 turns retries off, and a negative value is a
+// [*ConfigurationError] from [NewClient]. idempotency_key_in_progress 409
+// retries don't count. Default: 2.
 func WithMaxRetries(maxRetries int) ClientOption {
 	panic(notImplemented)
 }
 
 // WithMaxRetryWait sets the longest 429 Retry-After the SDK sleeps before a
 // retry; beyond it the call returns the [ErrRateLimit] error at once. 0 is
-// valid, for serverless handlers. Polls inside PerformSearch and WaitForSearch
+// valid, for serverless handlers; a negative value is a [*ConfigurationError]
+// from [NewClient]. Polls inside PerformSearch and WaitForSearch
 // wait out a Retry-After up to the wait timeout instead. Default: 60 seconds.
 // Under the defaults a call blocks for at most about 2.5 minutes to its last
 // response headers (4.2 for a one-term PerformSearch's POST).
@@ -61,7 +71,10 @@ func WithHTTPClient(client *http.Client) ClientOption {
 }
 
 // WithUserAgentSuffix appends suffix, after a space, to the User-Agent
-// also-asked-go/<version> (go/<version>). Default: none.
+// also-asked-go/<version> (go/<version>). It must be printable ASCII: a
+// control character (CR and LF included) or a non-ASCII character would split
+// or corrupt the header, so [NewClient] returns a [*ConfigurationError].
+// Default: none.
 func WithUserAgentSuffix(suffix string) ClientOption {
 	panic(notImplemented)
 }
@@ -80,9 +93,16 @@ type WaitOption struct {
 
 // WithWaitTimeout sets the overall time limit of [Client.PerformSearch] and
 // [Client.WaitForSearch], measured from the start of the call and including
-// reading the final body; the call then returns a [*SearchWaitTimeoutError] (or
-// a [*SearchOutcomeUnknownError] before the search ID is known). Default: 20
-// minutes.
+// reading the final body. Once the search ID is known, a wait that runs out
+// returns a [*SearchWaitTimeoutError]. Before that, it returns a
+// [*SearchOutcomeUnknownError] after an ambiguous attempt, the 429's
+// [*APIError] matching [ErrRateLimit] when it ends a 429 sleep, and an
+// [*APITimeoutError] otherwise.
+//
+// WaitForSearch's first GET isn't capped by it, so 0 is valid: WaitForSearch
+// reads the search once and returns it if it is complete, or a
+// [*SearchWaitTimeoutError] at once. A negative timeout is an
+// [*InvalidArgumentError] and nothing is sent. Default: 20 minutes.
 func WithWaitTimeout(timeout time.Duration) WaitOption {
 	panic(notImplemented)
 }

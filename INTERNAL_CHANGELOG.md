@@ -50,6 +50,23 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   example's handler is the function `webhookHandler`, and its region holds that function and `webhookErrorStatus`.
 - The conformance submodule moves from contract-v1.1.15 to the contract-v1.1.18 tag, which holds this template, its
   README check and the mock sessions of the new examples.
+- The conformance submodule moves from contract-v1.1.18 to the contract-v1.3.0 tag. With it:
+  - `SearchOptions.Depth` and `Fresh` are `*int` and `*bool`, like `NotifyWebhooks`, so a caller can send `depth: 0`
+    and `fresh: false`; nil leaves the input out. The `search_options` example and the README use `new(3)` and
+    `new(true)`. `ListSearches` and `IterateSearches` keep `page, count int`, where 0 leaves the input out.
+  - `*SearchOutcomeUnknownError` has the exported `Cause`, the last attempt's error, and its `Unwrap` returns only
+    `context.Canceled` or `context.DeadlineExceeded` when the call ended by its context, so `errors.Is(err,
+    alsoasked.ErrServer)` and `errors.As` to `*APIError` no longer match it. The test that showed the old chain now
+    shows the new one, and the `catch_errors` and `handle_errors` examples and the README no longer say it wraps the
+    last response.
+  - `APIError.Is` matches a 429 to `ErrRateLimit` only, whatever its type: every 429 is a rate-limit error.
+  - The doc comments state the contract's new rules: the base URLs, option values and suffixes `NewClient` refuses,
+    a closed client's `*ConfigurationError`, the `WithWaitTimeout` classes and its 0 and negative values, identical
+    terms refused with a 422 (the `Queries`, `PerformSearch` and `StartSearch` comments said the server merges them),
+    the timestamp, `Replayed` and repeated-header rules, the BOM and `id` cases of `*UnexpectedResponseError` and
+    `*WebhookMalformedBodyError`, the webhook check order and signing-key rule, and `SearchInputs.Options`, which never
+    holds the idempotency key. `SampleWebhookBody` is a live search, as the suite's sample body is, not a sandbox one.
+  - The `configuration` example says why it turns retries off, as `snippets.py check` asks since contract v1.1.19.
 
 ### Fixed
 

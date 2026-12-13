@@ -106,7 +106,7 @@ need them.
 search, err := client.PerformSearch(
 	context.Background(),
 	[]string{"When to plant out broad beans?", "How to grow broad beans?"},
-	&alsoasked.SearchOptions{Language: alsoasked.LanguageEn, Region: alsoasked.RegionGB, Depth: 3},
+	&alsoasked.SearchOptions{Language: alsoasked.LanguageEn, Region: alsoasked.RegionGB, Depth: new(3)},
 )
 if err != nil {
 	log.Fatal(err)
@@ -114,20 +114,20 @@ if err != nil {
 fmt.Printf("Search %s: %s\n", search.ID, *search.Status)
 ```
 
-The options are the fields of `alsoasked.SearchOptions`. A field left at its zero value, or `nil` in place of the
-struct, leaves that input out, so the API's default applies.
+The options are the fields of `alsoasked.SearchOptions`. A field left at its zero value (`nil` for the pointers), or
+`nil` in place of the struct, leaves that input out, so the API's default applies.
 
 | Field | API default | What it does |
 |---|---|---|
 | `Language`, `Region` | `en`, `us` | Use the constants, such as `alsoasked.LanguageEn` and `alsoasked.RegionGB`: the codes are the API's own and case-sensitive. |
-| `Depth` | 2 | Levels of child questions, 1 to 3. |
-| `Fresh` | `false` | Fetch new results even when the API has stored results for a term. |
+| `Depth` | 2 | Levels of child questions, 1 to 3. It is an `*int`: `new(3)` sends 3. |
+| `Fresh` | `false` | Fetch new results even when the API has stored results for a term. It is a `*bool`: `new(true)` turns it on. |
 | `Coordinates` | none | An `&alsoasked.Coordinates{Latitude: ..., Longitude: ...}` to search from. |
 | `NotifyWebhooks` | `true` | Send webhook events for this search. It is a `*bool`: `new(false)` turns them off. |
 | `IdempotencyKey` | generated | See [Retrying without paying twice](#retrying-without-paying-twice). |
 
 A term costs one credit at depth 1 or 2 and four at depth 3. Terms the API already has stored results for are free,
-unless you set `Fresh: true`.
+unless you set `Fresh: new(true)`.
 
 ## Start now, collect later
 
@@ -226,7 +226,7 @@ if err == nil {
 	fmt.Printf("Search %s is complete\n", search.ID)
 	return
 }
-// Check this one first: it wraps the last response's error, which can match a sentinel below.
+// The search may have been created and charged: resend it with this key, never a new one.
 if unknown, ok := errors.AsType[*alsoasked.SearchOutcomeUnknownError](err); ok {
 	fmt.Println("The search may exist; send it again with the idempotency key", unknown.IdempotencyKey)
 	return
@@ -252,7 +252,8 @@ default:
 }
 ```
 
-Check for `*alsoasked.SearchOutcomeUnknownError` before the sentinels, as above: it wraps the last response's error.
+A `*alsoasked.SearchOutcomeUnknownError` matches no sentinel and isn't an `*APIError`: the last response's error is
+its `Cause` field, so a retry loop built on the sentinels never resends the search without its key.
 
 | Error | When |
 |---|---|
@@ -299,6 +300,7 @@ values.
 ```go
 client, err := alsoasked.NewClientFromEnv(
 	alsoasked.WithEnvironment(alsoasked.EnvironmentSandbox),
+	// Production: leave WithMaxRetries at its default; 0 turns the client's retries off, so CI sees errors at once.
 	alsoasked.WithMaxRetries(0),
 )
 if err != nil {

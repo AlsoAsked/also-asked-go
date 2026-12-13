@@ -20,7 +20,7 @@ func main() {
 		fmt.Printf("Search %s is complete\n", search.ID)
 		return
 	}
-	// Check this one first: it wraps the last response's error, which can match a sentinel below.
+	// The search may have been created and charged: resend it with this key, never a new one.
 	if unknown, ok := errors.AsType[*alsoasked.SearchOutcomeUnknownError](err); ok {
 		fmt.Println("The search may exist; send it again with the idempotency key", unknown.IdempotencyKey)
 		return

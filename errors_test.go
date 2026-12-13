@@ -80,20 +80,60 @@ func TestErrorsAsMatchesATimeoutAsAConnectionError(t *testing.T) {
 	}
 }
 
-// TestSearchOutcomeUnknownWrapsTheLastResponse shows why callers check for
-// SearchOutcomeUnknownError before the sentinels.
-func TestSearchOutcomeUnknownWrapsTheLastResponse(t *testing.T) {
+// TestSearchOutcomeUnknownDoesNotWrapTheLastResponse shows that a sentinel
+// never matches an outcome-unknown error: the last response's error is its
+// Cause, and only the context's error is in the chain.
+func TestSearchOutcomeUnknownDoesNotWrapTheLastResponse(t *testing.T) {
 	t.Parallel()
 	last := &APIError{Type: "internal_server", StatusCode: http.StatusInternalServerError}
-	err := error(&SearchOutcomeUnknownError{IdempotencyKey: "key-1", cause: last})
+	err := fmt.Errorf("searching: %w", &SearchOutcomeUnknownError{IdempotencyKey: "key-1", Cause: last})
 	lost, ok := errors.AsType[*SearchOutcomeUnknownError](err)
 	if !ok || lost.IdempotencyKey != "key-1" {
 		t.Fatal("errors.AsType doesn't reach the *SearchOutcomeUnknownError")
 	}
-	// The chain also reaches the last response, so errors.Is(err, ErrServer) is
-	// true here although the search may have been created and charged: check for
-	// *SearchOutcomeUnknownError before the sentinels.
-	if !errors.Is(err, ErrServer) {
-		t.Error("the outcome-unknown error doesn't wrap the last response")
+	if !errors.Is(lost.Cause, last) {
+		t.Error("Cause isn't the last response's error")
+	}
+	// A retry loop built on the sentinels must not resend a search that may have
+	// been created and charged, so neither the sentinel nor *APIError matches.
+	if errors.Is(err, ErrServer) {
+		t.Error("the outcome-unknown error matches ErrServer through the last response")
+	}
+	if _, ok := errors.AsType[*APIError](err); ok {
+		t.Error("the outcome-unknown error matches as *APIError")
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		t.Error("an outcome-unknown error the context didn't end matches a context error")
+	}
+}
+
+// TestSearchOutcomeUnknownUnwrapsToTheContextError shows that an
+// outcome-unknown error the context ended matches the context's error.
+func TestSearchOutcomeUnknownUnwrapsToTheContextError(t *testing.T) {
+	t.Parallel()
+	for _, ctxErr := range []error{context.Canceled, context.DeadlineExceeded} {
+		err := error(&SearchOutcomeUnknownError{
+			Cause:  &APIConnectionError{cause: ctxErr},
+			ctxErr: ctxErr,
+		})
+		if !errors.Is(err, ctxErr) {
+			t.Errorf("the outcome-unknown error doesn't match %v", ctxErr)
+		}
+		if _, ok := errors.AsType[*APIConnectionError](err); ok {
+			t.Errorf("the outcome-unknown error ended by %v matches as *APIConnectionError", ctxErr)
+		}
+	}
+}
+
+// TestAny429MatchesOnlyErrRateLimit shows that a 429 with another known type
+// is a rate-limit error and matches that type's sentinel no more.
+func TestAny429MatchesOnlyErrRateLimit(t *testing.T) {
+	t.Parallel()
+	err := &APIError{Type: "not_found", StatusCode: http.StatusTooManyRequests}
+	if !errors.Is(err, ErrRateLimit) {
+		t.Error("a 429 typed not_found doesn't match ErrRateLimit")
+	}
+	if errors.Is(err, ErrNotFound) {
+		t.Error("a 429 typed not_found matches ErrNotFound")
 	}
 }
