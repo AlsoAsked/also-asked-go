@@ -53,7 +53,7 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   example's handler is the function `webhookHandler`, and its region holds that function and `webhookErrorStatus`.
 - The conformance submodule moves from contract-v1.1.15 to the contract-v1.1.18 tag, which holds this template, its
   README check and the mock sessions of the new examples.
-- The conformance submodule moves from contract-v1.1.18 to the contract-v1.3.0 tag. With it:
+- The conformance submodule moves from contract-v1.1.18 to the contract-v1.3.1 tag. With it:
   - `SearchOptions.Depth` and `Fresh` are `*int` and `*bool`, like `NotifyWebhooks`, so a caller can send `depth: 0`
     and `fresh: false`; nil leaves the input out. The `search_options` example and the README use `new(3)` and
     `new(true)`. `ListSearches` and `IterateSearches` keep `page, count int`, where 0 leaves the input out.
