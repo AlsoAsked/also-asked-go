@@ -20,6 +20,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   `examples` module.
 - CI on push: lint, tests with the race detector on Go 1.26 and 1.27, govulncheck on both, the report-only
   gorelease run, the names check and the examples build.
+- `version.go` with the unexported `const version` the release task reads (`0.0.0` until the first release), and
+  the unexported `userAgent`, which builds `also-asked-go/<version> (go/<Go version>)` and a test of its form
+  against the contract's User-Agent pattern.
 
 ### Changed
 
