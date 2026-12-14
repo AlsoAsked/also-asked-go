@@ -145,6 +145,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   print `Queued search <id>` where the runner reads it. The `handle_errors`, `start_and_wait` and `configuration`
   examples changed to fit the mock sessions. `mise run lint` runs the snippet check with its concept coverage, no
   longer with `--no-coverage`.
+- The README's Configuration section no longer holds the blocking times or the proxy and certificate notes, which the
+  contract keeps on the docs page, and says the 130-second request timeout is for a one-term `PerformSearch`. The quick
+  start writes `alsoasked.LanguageEn` and `alsoasked.RegionGB`, as the options table asks; its output is unchanged.
 
 ### Fixed
 

@@ -41,7 +41,7 @@ func main() {
 	search, err := client.PerformSearch(
 		context.Background(),
 		[]string{"how to brew coffee"},
-		&alsoasked.SearchOptions{Language: "en", Region: "gb"},
+		&alsoasked.SearchOptions{Language: alsoasked.LanguageEn, Region: alsoasked.RegionGB},
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -361,7 +361,7 @@ fmt.Println("Credits:", account.Credits)
 | Option | Default | What it does |
 |---|---|---|
 | `WithEnvironment` | from the key | Insist on `alsoasked.EnvironmentSandbox` or `alsoasked.EnvironmentLive`; a key for the other one is a `*ConfigurationError`. Use it in tests. |
-| `WithRequestTimeout` | 30 seconds, or 130 for `PerformSearch` | How long to wait for each response. |
+| `WithRequestTimeout` | 30 seconds, or 130 for a one-term `PerformSearch` | How long to wait for each response. |
 | `WithMaxRetries` | 2 | Automatic retries. 0 turns them off. |
 | `WithMaxRetryWait` | 60 seconds | The longest rate-limit wait the SDK sleeps through before it returns the error instead. |
 | `WithHTTPClient` | a client on a copy of `http.DefaultTransport` | Your own `*http.Client`, for its transport (TLS, proxy, connection pool). The SDK never follows a redirect, whatever the client's `CheckRedirect` says, and sets the time limits itself. |
@@ -369,16 +369,9 @@ fmt.Println("Credits:", account.Credits)
 | `WithUserAgentSuffix` | none | Text added to the `User-Agent` header. |
 
 Every method takes a `context.Context` first: its deadline, or cancelling it, bounds the whole call, retries included.
-`PerformSearch` and `WaitForSearch` also take `alsoasked.WithWaitTimeout`, 20 minutes by default. Under the defaults
-a call can wait about 2.5 minutes for its last response headers (`StartSearch` 2.8, the POST of a one-term
-`PerformSearch` 4.2), and reading a large body takes more: a context deadline is the only total bound. A serverless
-handler sets one on each call, with `WithMaxRetryWait(0)` and `StartSearch` plus a webhook instead of `PerformSearch`;
-see [serverless](examples/serverless/lambda/main.go).
-
-The default transport reads the proxy from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (`http.ProxyFromEnvironment`), and
-never proxies a loopback address. TLS trusts the system's root certificates, so a `scratch` image needs
-`ca-certificates` copied in. With `WithHTTPClient`, the transport is yours: see
-[custom_http_client](examples/core/custom_http_client/main.go).
+`PerformSearch` and `WaitForSearch` also take `alsoasked.WithWaitTimeout`, 20 minutes by default. A serverless handler
+sets a deadline on each call; see [serverless](examples/serverless/lambda/main.go). With `WithHTTPClient`, the
+transport is yours: see [custom_http_client](examples/core/custom_http_client/main.go).
 
 ## Testing
 
