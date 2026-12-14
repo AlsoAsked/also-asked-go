@@ -93,6 +93,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- A plain `go test` without the conformance directory now passes and writes no results file: `TestMain` writes
+  `.cache/conformance-results.json` only when a scenario result was recorded or `ALSOASKED_PASSES` or
+  `ALSOASKED_RESULTS` is set, and skips the write when the contract is unreadable outside CI. The `nofixtures` mise
+  task, run by the `test` jobs and by `check`, runs `go test` on a copy of the tracked files without `conformance/`
+  and expects exit 0 and no `.cache`, and expects the missing-fixtures test to fail under `CI=true`.
 - The conformance runner moves to the external test package `alsoasked_test` and drops its `cf` name prefix: it uses
   only exported names, and the test-only exports it needs (`SeamOptions`, `WebhookNowOptions`, `ClientBaseURL`,
   `ResolvedDefaults`, `SDKVersion`) live in `export_test.go`, which replaces `conformance_adapter_test.go`.

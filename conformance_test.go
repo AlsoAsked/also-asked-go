@@ -111,18 +111,20 @@ func (s *conformanceState) record(key string, result runResult) {
 // TestMain writes the results file and stops the mock server once the tests
 // are done.
 func TestMain(m *testing.M) {
-	passes := selectedPasses()
 	child := lookupEnv("ALSOASKED_CHILD_SCENARIO") != ""
-	if passes.any() && !child {
+	// A run that names its passes or its results file wants the file: a stale one must not survive it.
+	asked := lookupEnv("ALSOASKED_PASSES") != "" || lookupEnv("ALSOASKED_RESULTS") != ""
+	if asked && !child {
 		_ = os.Remove(resultsPath())
 	}
 	code := m.Run()
 	state.mu.Lock()
 	server := state.server
+	recorded := len(state.results)
 	state.mu.Unlock()
 	server.stop()
-	if passes.any() && !child {
-		if err := writeResults(); err != nil {
+	if !child && (asked || recorded > 0) {
+		if err := writeResults(recorded); err != nil {
 			fmt.Fprintln(os.Stderr, "conformance results:", err)
 			code = 1
 		}
@@ -166,9 +168,13 @@ func goRuntime() string {
 }
 
 // writeResults writes the results file of CONTRACT.md, "Runners".
-func writeResults() error {
+func writeResults(recorded int) error {
 	contract, err := contractVersion()
 	if err != nil {
+		if recorded == 0 && lookupEnv("CI") != "true" {
+			// No conformance directory outside CI: the scenario tests skipped, and there is nothing to report.
+			return nil
+		}
 		return err
 	}
 	state.mu.Lock()
