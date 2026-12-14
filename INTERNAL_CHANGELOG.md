@@ -272,6 +272,10 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   unchanged; the README snippets were refreshed with `mise run snippets`.
 - Each `Example*` function that builds its client with the hidden `newExampleClient()` says in a comment that the
   client is built as in the README but pointed at a local test server, which godoc shows; they still run offline.
+- `NewClient` refuses a base URL with an empty port (`https://example.com:/v1.1`, `http://127.0.0.1:/v1.1`,
+  `http://[::1]:/v1.1`) with a `*ConfigurationError` ("The base URL port must be from 1 to 65535."), where the
+  trailing colon was accepted and read as the default port; `WithBaseURL`'s doc lists it. The message never holds the
+  userinfo or the key, as for the other base URL refusals.
 
 ### Fixed
 

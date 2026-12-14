@@ -184,6 +184,7 @@ type rawURL struct {
 	scheme      string
 	host        string
 	port        string
+	hasPort     bool
 	path        string
 	hasUserinfo bool
 }
@@ -202,11 +203,13 @@ func splitBaseURL(candidate string) (parts rawURL, ok bool) {
 	}
 	at := strings.LastIndexByte(authority, '@')
 	hostPort := authority[at+1:]
-	host, port := hostPort, ""
+	host, port, hasPort := hostPort, "", false
 	if i := strings.LastIndexByte(hostPort, ':'); i != -1 && !strings.HasSuffix(hostPort, "]") {
-		host, port = hostPort[:i], hostPort[i+1:]
+		host, port, hasPort = hostPort[:i], hostPort[i+1:], true
 	}
-	return rawURL{scheme: strings.ToLower(scheme), host: host, port: port, path: path, hasUserinfo: at != -1}, true
+	return rawURL{
+		scheme: strings.ToLower(scheme), host: host, port: port, hasPort: hasPort, path: path, hasUserinfo: at != -1,
+	}, true
 }
 
 // isLoopback reports whether host, as written, is a loopback host for plain
@@ -288,7 +291,7 @@ func checkHost(parts rawURL) error {
 			return configurationError("The base URL host must be ASCII; write an internationalised name in its xn-- form.")
 		}
 	}
-	if parts.port == "" {
+	if !parts.hasPort {
 		return nil
 	}
 	port, err := strconv.Atoi(parts.port)
