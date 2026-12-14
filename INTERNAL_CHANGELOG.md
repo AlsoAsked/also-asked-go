@@ -136,7 +136,6 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   `webhooks_test.go` and the conformance runner use (the runner had its own `WebhookNowOptions`); AGENTS.md lists
   every export of the file, and two doc comments in `conformance_httptest_test.go` that the rename had broken across
   lines are reflowed.
-
 - The conformance submodule moves from contract-v1.3.2 to the contract-v1.3.4 tag (v1.3.3 added the scenario that
   `StartSearch` has no wait bound, and its pin had no entry; v1.3.4 splits the empty idempotency key out of
   `requests/malformed-idempotency-key`, so Go's skip is gone).
