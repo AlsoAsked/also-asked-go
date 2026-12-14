@@ -25,7 +25,7 @@ var excluded = map[string]string{
 
 // critical files need the critical floor: the webhook, retry and error files.
 var critical = []string{
-	"webhooks.go", "webhookdecode.go", "retry.go", "policy.go", "errors.go", "errbuild.go", "messages.go",
+	"webhooks.go", "webhookv1.go", "retry.go", "policy.go", "errors.go", "errbuild.go", "messages.go",
 }
 
 // block is one statement block of the profile, summed over the test binaries

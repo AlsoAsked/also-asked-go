@@ -56,6 +56,41 @@ var handWrittenBodies = []string{
 	`{"id":"a","queries":{}}`, `{"id":"a","queries":[5]}`, `{"id":"a","queries":[{"results":5}]}`,
 	`{"id":"a","queries":[{"results":[5]}]}`, `{"id":"a","queries":[{"results":[{"results":5}]}]}`,
 	`{"id":"a","status":"success","queries":[{"results":[{"results":[{"results":[{}]},{"results":[{}]}]}]}]}`,
+	// Keys that differ from the API's in case are unknown fields.
+	`{"ID":"a"}`, `{"Id":"a"}`, `{"id":"a","ID":"b"}`, `{"ID":"b","id":"a"}`, `{"i\u0064":"a"}`, `{"\u0049D":"a"}`,
+	`{"id":"a","Status":"success","QUERIES":[{"term":"t"}],"Deleted":true,"Created_At":"2026-12-01T00:00:00Z","Depth":2}`,
+	`{"id":"a","Latitude":1,"LONGITUDE":2,"Cached":true,"cached_AT":"2026-12-01T00:00:00Z","Language":"en","REGION":"gb"}`,
+	`{"id":"a","queries":[{"Term":"t","STATUS":"success","Results":[{"Question":"q","Position":[1]}],"Language_Fallback":true}]}`,
+	`{"id":"a","status":"success","queries":[{"term":"t","results":[{"Question":"q","Position":[1],"Results":[{}]}]}]}`,
+	`{"Id":"acc","Credits":5,"Name":"n","Email":"e","Plan_Type":"pro","Registered_At":"2023-01-01T00:00:00Z"}`,
+	`{"id":"acc","Web_Credits":5,"API_CREDITS":6,"Credits_Reset_At":"2023-01-01T00:00:00Z"}`,
+	`{"results":[{"ID":"a"}]}`, `{"Results":[{"id":"a"}],"Total":3,"Page":2}`, `{"results":[{"id":"a","Terms":["x"]}],"TOTAL":3}`,
+	`{"Event_ID":"e","id":"a"}`, `{"EVENT_ID":5,"id":"a"}`, `{"Event_Id":null,"id":"a","status":"success","queries":[{}]}`,
+	`{"event_id":"e","Event_Type":"search_succeeded","ENVIRONMENT":"live","id":"a"}`, `{"Event_ID":"e"}`,
+	`{"id":"a","Event_ID":"e","status":"success","queries":[{"results":[{"results":[{}]},{}]}]}`,
+	// A repeated key keeps the last value; a v1 body's shape is that of the last too.
+	`{"id":"a","status":"success","queries":[{"results":5,"results":[]}]}`, `{"id":"a","queries":[1],"queries":null}`,
+	`{"id":"a","status":"success","queries":[1],"queries":[]}`, `{"id":"a","queries":null,"queries":{}}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"results":"x","results":null}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"position":[1],"position":"x","question":"q","question":5}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{}],"results":[{"results":[{}]}]}]}`,
+	// A copy is a subtree equal as JSON: numbers by value, strings by text, unknown fields counted.
+	`{"id":"a","status":"success","queries":[{"results":[{"question":"q","position":[1],"results":[{"question":"c","position":[1,1]}]},` +
+		`{"question":"c","position":[1.0,1e0]}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"question":"q","results":[{"question":"cA"}]},{"question":"c\u0041"}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"question":"q","results":[{"question":"c","x":1}]},{"question":"c","x":2}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"question":"q","results":[{"question":"c","x":{"b":1,"a":[1,2]}}]},` +
+		`{"question":"c","x":{"a":[1.0,2],"b":1e0}}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"question":"q","results":[{"x":-0}]},{"x":0}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"question":"q","results":[{"x":-0}]},{"x":-0.0}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"results":[{"x":1000000}]},{"x":1e6}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"results":[{"x":9007199254740993}]},{"x":9007199254740992}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"results":[{"x":1e999}]},{"x":1e999}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"results":[{"x":[true,false,null,"s"]}]},{"x":[true,false,null,"s"]}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"results":[{"\u0078":1}]},{"x":1}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"results":[{"question":"\u200b"}]},{"question":"` + "\u200b" + `"}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{"results":[{}]},{"results":[]},{"results":null},{"results":[{}]},{}]}]}`,
+	`{"id":"a","status":"success","queries":[{"results":[{}]},{"results":[{"results":[{}]},{}]},{"results":null},{}]}`,
 }
 
 // differentialCorpus returns the hand-written bodies, the sample webhook body

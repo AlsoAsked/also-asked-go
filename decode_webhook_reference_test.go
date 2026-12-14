@@ -3,15 +3,15 @@ package alsoasked
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 )
 
-// errWebhookBody is an authentic webhook body that can't be decoded.
-var errWebhookBody = errors.New("alsoasked: the webhook body can't be decoded")
+// The tree normaliser of a v1 webhook body: the oracle of the typed one in
+// webhookv1.go, which the differential test and the fuzz targets compare it
+// with.
 
 // canonical returns a value as JSON text with sorted keys, so equal values
 // compare equal whatever their key order or number spelling.
