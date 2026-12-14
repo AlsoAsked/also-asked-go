@@ -8,6 +8,10 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- `idempotency_key_test.go`: a table test of steps s2 to s9 of `requests/malformed-idempotency-key` (256 characters,
+  space, double quote, comma, backslash, trailing newline, tab, non-ASCII) on `PerformSearch` and `StartSearch`: each
+  is an `*InvalidArgumentError` naming `IdempotencyKey` and sends no request; a second test records that the empty
+  key of step s1, which `conformance-skips.json` skips, means "generate one" in Go.
 - The `conformance` and `coverage` mise tasks, now part of `check`, and the tools behind them:
   `internal/cmd/checkresults` compares `.cache/conformance-results.json` with the manifest through
   `conformance/tools/check_results.py`, taking the SDK version from `version.go` and the contract tag from the
