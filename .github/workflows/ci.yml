@@ -329,6 +329,52 @@ jobs:
           python-version: 3.11.18
       - name: Run the examples and the webhook handlers against the mock server
         run: mise run examples:run
+  # The packaging test on the Go floor: the quick start, built from the module zip in a clean module, runs against the
+  # mock server (plan sections 2.17 and 4.1).
+  package:
+    name: package (Go 1.26)
+    # BEGIN template: runner
+    runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
+    timeout-minutes: 15
+    # END template: runner
+    env:
+      GOTOOLCHAIN: local
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      # BEGIN template: checkout
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      # END template: checkout
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          check-latest: true
+          # No caches in SDK CI (plan section 4.1).
+          cache: false
+      - name: Set up Python for the mock server
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.11.18
+      # BEGIN template: install-mise
+      - name: Install mise
+        env:
+          MISE_VERSION: v2026.11.14
+          MISE_SHA256: 6fa596291e9758106f761fea4f8e7fac6c3e7ff4714d5c0b9a76e16068db14f6
+        run: |
+          bin="$RUNNER_TEMP/mise-bin"
+          mkdir -p "$bin"
+          curl -fsSL --proto '=https' -m 120 -o "$bin/mise" \
+            "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-x64"
+          echo "${MISE_SHA256}  $bin/mise" | sha256sum -c -
+          chmod 0755 "$bin/mise"
+          echo "$bin" >> "$GITHUB_PATH"
+      # END template: install-mise
+      - name: Build the quick start from the module zip and run it
+        run: mise run package
   # The sandbox smoke test, on the Go floor. A skipped run (too few credits or requests left) exits 0 with a
   # sandbox-smoke-skipped annotation, which the release task reads as not run. The key reaches only the last step.
   smoke:
@@ -382,4 +428,5 @@ jobs:
       - apidiff
       - names
       - examples
+      - package
       - smoke

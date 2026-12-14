@@ -11,7 +11,11 @@
 // Run it from the module root, as mise run examples:run does. It needs
 // Python 3.11 or later for the mock server.
 //
-//	go run ./internal/cmd/runexamples [-write] [name ...]
+//	go run ./internal/cmd/runexamples [-write] [-package] [name ...]
+//
+// With -package it runs only the quick start, built the way a user of the
+// module builds it: from the module zip, in a clean consumer module (the
+// packaging test of plan section 4.1).
 package main
 
 import (
@@ -125,8 +129,10 @@ func isUnauthorized(status int) bool { return status == http.StatusUnauthorized 
 func main() {
 	write := flag.Bool("write", false,
 		"record the standard output as the expected files instead of comparing")
+	packaged := flag.Bool("package", false,
+		"build the quick start from the module zip in a clean module and run only that")
 	flag.Parse()
-	failures, err := run(context.Background(), *write, flag.Args())
+	failures, err := run(context.Background(), *write, *packaged, flag.Args())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "runexamples:", err)
 		os.Exit(1)
@@ -153,7 +159,10 @@ func pause(ctx context.Context, d time.Duration) {
 
 // run builds the selected programs, starts the mock server and runs them,
 // and returns the number of failures.
-func run(ctx context.Context, write bool, names []string) (int, error) {
+func run(ctx context.Context, write, packaged bool, names []string) (int, error) {
+	if packaged {
+		names = []string{"quickstart"}
+	}
 	chosen := func(name string) bool {
 		return len(names) == 0 || slices.Contains(names, name)
 	}
@@ -187,9 +196,8 @@ func run(ctx context.Context, write bool, names []string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("resolve the run directory: %w", err)
 	}
-	err = build(ctx, bin, selectedExamples, selectedHandlers)
-	if err != nil {
-		return 0, err
+	if buildErr := buildAll(ctx, dir, bin, packaged, selectedExamples, selectedHandlers); buildErr != nil {
+		return 0, buildErr
 	}
 	mock, err := startMock(ctx, filepath.Join(dir, "port"))
 	if err != nil {
@@ -214,6 +222,18 @@ func run(ctx context.Context, write bool, names []string) (int, error) {
 	}
 	say("%d of %d passed", total-failures, total)
 	return failures, nil
+}
+
+// buildAll builds the programs of a run: from the module zip for the packaging
+// test, from the examples module otherwise.
+func buildAll(
+	ctx context.Context, dir, bin string, packaged bool, selectedExamples []example,
+	selectedHandlers []handler,
+) error {
+	if packaged {
+		return buildPackaged(ctx, dir, bin)
+	}
+	return build(ctx, bin, selectedExamples, selectedHandlers)
 }
 
 // build compiles every selected program into bin.

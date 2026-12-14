@@ -109,6 +109,10 @@ run = "go test -race -count=1 ./..."
 description = "Run every example and webhook handler against the conformance mock server (-write records the expected output)"
 run = "go run ./internal/cmd/runexamples"
 
+[tasks.package]
+description = "The packaging test: build the quick start from the module zip in a clean module and run it against the mock server"
+run = "go run ./internal/cmd/runexamples -package"
+
 [tasks.snippets]
 description = "Copy the example regions into README.md"
 run = "python3 conformance/tools/snippets.py write --language go --target README.md"
