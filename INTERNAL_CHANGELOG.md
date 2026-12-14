@@ -84,6 +84,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
     `*WebhookMalformedBodyError`, the webhook check order and signing-key rule, and `SearchInputs.Options`, which never
     holds the idempotency key. `SampleWebhookBody` is a live search, as the suite's sample body is, not a sandbox one.
   - The `configuration` example says why it turns retries off, as `snippets.py check` asks since contract v1.1.19.
+- The examples module takes golang.org/x/net v0.63.0 and quic-go v0.59.1, the newest releases past the 7-day cooldown
+  that fix the advisories gin v1.12.0's minimums carry, so govulncheck on it reports nothing it calls.
 - The README is in its final form: the `safe_resend` region, the webhook rules (v1 bodies, the status for each webhook
   error, the whole-body buffering), the blocking times and network notes, and no mention of the stub. The `net/http`
   handler takes `startedHere`, so a version 1 body is queued only for a search this app started, and the handlers
