@@ -1,10 +1,14 @@
-// snippet:start handle_errors op.getAccount
+// One branch per error class, with errors.As next to errors.AsType, printing the request ID, the Ray ID and whether
+// sending the same call again is safe.
+
+// snippet:start handle_errors op.performSearch
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	alsoasked "github.com/AlsoAsked/also-asked-go"
@@ -13,14 +17,16 @@ import (
 func main() {
 	client, err := alsoasked.NewClientFromEnv()
 	if err == nil {
-		var account *alsoasked.Account
-		if account, err = client.GetAccount(context.Background()); err == nil {
-			fmt.Println(account.Credits, "credits")
+		var search *alsoasked.Search
+		search, err = client.PerformSearch(context.Background(), []string{"how to grow broad beans", ""}, nil)
+		if err == nil {
+			fmt.Printf("Search %s is %s\n", search.ID, *search.Status)
 			return
 		}
 	}
 	advice, requestID, rayID, retryable := describe(err)
-	fmt.Printf("%v: %s\nrequest ID %q, Ray ID %q, retryable %t\n", err, advice, requestID, rayID, retryable)
+	fmt.Println(advice)
+	fmt.Printf("requestID=%s rayID=%s retryable=%t\n", requestID, rayID, retryable)
 }
 
 // describe says what to do about err, with the IDs to give support and whether sending the same call again is
@@ -36,7 +42,7 @@ func describe(err error) (advice, requestID, rayID string, retryable bool) {
 	// The classic errors.As; errors.AsType (Go 1.26) does the same with no variable.
 	var apiErr *alsoasked.APIError
 	if errors.As(err, &apiErr) {
-		return responseAdvice(err), apiErr.RequestID, apiErr.RayID, apiErr.Retryable
+		return responseAdvice(err, apiErr), apiErr.RequestID, apiErr.RayID, apiErr.Retryable
 	}
 	if e, ok := errors.AsType[*alsoasked.SearchWaitTimeoutError](err); ok {
 		return "call WaitForSearch with " + e.SearchID + "; don't perform the search again", e.RequestID, e.RayID, e.Retryable
@@ -74,7 +80,7 @@ func describe(err error) (advice, requestID, rayID string, retryable bool) {
 
 // responseAdvice branches on the error type of an *APIError with errors.Is, with a default for types a later
 // server adds.
-func responseAdvice(err error) string {
+func responseAdvice(err error, apiErr *alsoasked.APIError) string {
 	switch {
 	case errors.Is(err, alsoasked.ErrAuthentication):
 		return "check the API key, and that API access is on for the account"
@@ -85,13 +91,21 @@ func responseAdvice(err error) string {
 	case errors.Is(err, alsoasked.ErrBadRequest):
 		return "the request body wasn't valid JSON"
 	case errors.Is(err, alsoasked.ErrValidation):
-		return "fix the inputs the field errors name"
+		messages := make([]string, 0, len(apiErr.FieldErrors))
+		for _, fieldError := range apiErr.FieldErrors {
+			if fieldError.Field != nil {
+				messages = append(messages, *fieldError.Field+": "+fieldError.Message)
+			} else {
+				messages = append(messages, fieldError.Message)
+			}
+		}
+		return strings.Join(messages, "; ")
 	case errors.Is(err, alsoasked.ErrNotFound):
 		return "the search isn't in the search history"
 	case errors.Is(err, alsoasked.ErrUnknownEndpoint):
 		return "check that the base URL ends with /v1.1"
 	case errors.Is(err, alsoasked.ErrMethodNotAllowed):
-		return "check the base URL; the method isn't allowed there"
+		return "check the base URL; the method isn't allowed there (allowed: " + apiErr.Allow + ")"
 	case errors.Is(err, alsoasked.ErrIdempotencyKeyMismatch):
 		return "use a new idempotency key for a different search"
 	case errors.Is(err, alsoasked.ErrRateLimit):
@@ -99,7 +113,7 @@ func responseAdvice(err error) string {
 	case errors.Is(err, alsoasked.ErrServer):
 		return "try again; no search was charged"
 	default:
-		return "try again later, and give support the request ID"
+		return "HTTP " + fmt.Sprint(apiErr.StatusCode) + ": try again later, and give support the request ID"
 	}
 }
 

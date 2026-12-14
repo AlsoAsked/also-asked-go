@@ -3,8 +3,7 @@
 The official Go client for the [AlsoAsked API](https://developers.alsoasked.com). Give it a list of terms and get back
 the People Also Ask questions for each one, as a tree of typed structs.
 
-> This is a pre-release; names may change before 1.0.0. For now it is a signature-only stub: nothing is published, and
-> every call panics with "not implemented".
+> This is a pre-release; names may change before 1.0.0. Nothing is published yet.
 
 ## Install
 
@@ -13,7 +12,8 @@ go get github.com/AlsoAsked/also-asked-go
 ```
 
 Requires Go 1.26 or later. The SDK has no dependencies outside the standard library. Import it with the alias
-`alsoasked`, as every example here does.
+`alsoasked`, as every example here does. Go 1.26 is also what lets the examples write `new(3)` or `new(false)` to set
+an optional field, and `errors.AsType` to match an error.
 
 ## Quick start
 
@@ -95,6 +95,7 @@ The shorter examples below are the body of a `main` like this one: they use its 
 | `DeleteSearch(ctx, searchID)` | Delete a search from the search history. |
 | `GetAccount(ctx)` | Get the account, its plan and the credits left. |
 | `alsoasked.VerifyWebhookRequest(r, signingKey)` | Check a webhook request is from AlsoAsked and read its event. |
+| `alsoasked.VerifyWebhook(rawBody, headers, signingKey)` | The same check, when you already hold the body and the headers. |
 
 Every method and every field has a doc comment, so your editor (or your coding assistant) shows the details where you
 need them.
@@ -140,7 +141,7 @@ pending, err := client.StartSearch(ctx, []string{"When to plant out broad beans?
 if err != nil {
 	log.Fatal(err)
 }
-fmt.Println("Started", pending.ID)
+fmt.Printf("Started %s, complete: %t\n", pending.ID, pending.IsComplete())
 
 search, err := client.WaitForSearch(ctx, pending.ID, alsoasked.WithWaitTimeout(2*time.Minute))
 if err != nil {
@@ -152,12 +153,16 @@ fmt.Printf("%s: %s\n", search.ID, *search.Status)
 ## Webhooks
 
 `alsoasked.VerifyWebhookRequest` reads the request's body, verifies the signature and the timestamp, then returns the
-event with its search. With `net/http`, where `jobs` is the queue your worker reads:
+event with its search. With `net/http`, where `jobs` is the queue your worker reads and `startedHere` says whether
+this app started a search:
 
 <!-- snippet: webhooks_nethttp -->
 ```go
-// webhookHandler verifies a delivery and queues its search ID on jobs.
-func webhookHandler(client *alsoasked.Client, signingKey string, jobs chan<- string) http.HandlerFunc {
+// webhookHandler verifies a delivery and queues its search ID on jobs. startedHere reports whether this app started
+// a search.
+func webhookHandler(
+	client *alsoasked.Client, signingKey string, startedHere func(searchID string) bool, jobs chan<- string,
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// net/http sets no body limit; VerifyWebhookRequest reads at most 1 GiB (WithMaxBodyBytes changes it).
 		event, err := alsoasked.VerifyWebhookRequest(r, signingKey)
@@ -165,13 +170,19 @@ func webhookHandler(client *alsoasked.Client, signingKey string, jobs chan<- str
 			w.WriteHeader(webhookErrorStatus(err))
 			return
 		}
-		// One signing key signs live and sandbox: ignore the other environment's events. A v1 body has no
-		// environment; accept it only for a search ID this app made.
-		if event.Environment != nil && *event.Environment != client.Environment() {
+		// One signing key signs live and sandbox: ignore the other environment's events. A version 1 body has no
+		// environment, so accept it only for a search this app started.
+		var ours bool
+		if event.Environment == nil {
+			ours = startedHere(event.Search.ID)
+		} else {
+			ours = *event.Environment == client.Environment()
+		}
+		if !ours {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		// Queue the search ID and answer at once; the job deduplicates on event.EventID.
+		// Queue the search ID, never the request, and answer at once. The job fetches the search and checks IsComplete.
 		select {
 		case jobs <- event.Search.ID:
 			w.WriteHeader(http.StatusOK)
@@ -199,19 +210,25 @@ func webhookErrorStatus(err error) int {
 }
 ```
 
-- The signing key is `ALSOASKED_WEBHOOK_SIGNING_KEY`, read here with `os.Getenv`.
+- The signing key is `ALSOASKED_WEBHOOK_SIGNING_KEY`, read with `os.Getenv`.
 - Let `VerifyWebhookRequest` read the body: no middleware may read or decode it first. Verify inside the request
-  handler, answer with a 2xx within 30 seconds, and do the work in a queued job.
+  handler, answer with a 2xx within 30 seconds, and do the work in a queued job. Queue the search ID, never the
+  request.
+- Answer a `*alsoasked.WebhookVerificationError` with 401, a `*alsoasked.WebhookMalformedBodyError` with a 2xx and a
+  log line, and a `*alsoasked.WebhookBodyTooLargeError` with 413, as the handler does.
 - Events can arrive when a search is created, when it starts and when it finishes, and one can be delivered more than
-  once. Deduplicate on `event.EventID`, and let the job check `IsComplete()` on the search it fetches.
-- One signing key signs live and sandbox events, so the handler ignores the events of the other environment.
+  once. Make the job safe to repeat: fetch the search with `GetSearch` and check `IsComplete()`.
+- One signing key signs live and sandbox events, so the handler ignores the events of the other environment. A
+  version 1 body has no environment: the handler accepts it only for a search this app started.
 - An event carries the whole search, so a large search is a large request: about 250 MB for 1,000 terms at depth 3.
-  `net/http` sets no body limit, so the SDK's own applies: `VerifyWebhookRequest` reads at most 1 GiB, and past that it
-  returns a `*alsoasked.WebhookBodyTooLargeError`, which the handler answers with a 413. Change the limit with
-  `alsoasked.WithMaxBodyBytes`, or set `NotifyWebhooks: new(false)` for large searches and collect them with
-  `GetSearch`.
+  `net/http` sets no body limit, so the SDK's own applies: `VerifyWebhookRequest` buffers the whole body before it
+  verifies the signature, reads at most 1 GiB, and past that returns a `*alsoasked.WebhookBodyTooLargeError`, which the
+  handler answers with a 413. Change the limit with `alsoasked.WithMaxBodyBytes`, or set `NotifyWebhooks: new(false)`
+  for large searches and collect them with `GetSearch`.
 
-If you have already read the body, `alsoasked.VerifyWebhook(rawBody, headers, signingKey)` does the same checks.
+The same handler on [chi](examples/webhooks/chi/main.go) and [gin](examples/webhooks/gin/main.go) sets no body limit
+either. If you have already read the body, `alsoasked.VerifyWebhook(rawBody, headers, signingKey)` does the same
+checks.
 
 ## Errors
 
@@ -288,8 +305,36 @@ fmt.Printf("Search %s: %s\n", search.ID, *search.Status)
 ```
 
 A key works for 24 hours, and the terms (in the same order) and the options must be the same each time. If you didn't
-pass a key and get a `*alsoasked.SearchOutcomeUnknownError`, the error has the key the SDK generated: send the same
-search again with its `IdempotencyKey` rather than starting a new one.
+pass a key and get a `*alsoasked.SearchOutcomeUnknownError`, the search may exist and be charged. The error has the key
+the SDK generated, the inputs it sent and a time, `RetryBefore`, until which the key still works: send the same search
+again with its `IdempotencyKey` rather than starting a new one. This example builds its own client with
+`WithMaxRetries(0)` to reach that branch at once; leave retries at their default in production.
+
+<!-- snippet: safe_resend -->
+```go
+// Production: leave WithMaxRetries at its default of 2; 0 shows the unknown outcome at once.
+client, err := alsoasked.NewClientFromEnv(alsoasked.WithMaxRetries(0))
+if err != nil {
+	log.Fatal(err)
+}
+ctx := context.Background()
+
+search, err := client.PerformSearch(ctx, []string{"When to plant out broad beans?"}, nil)
+if unknown, ok := errors.AsType[*alsoasked.SearchOutcomeUnknownError](err); ok {
+	fmt.Println("Outcome unknown; resending with the same key")
+	// The same terms in the same order, the same options and the key, before unknown.RetryBefore.
+	options := unknown.SearchInputs.Options
+	options.IdempotencyKey = unknown.IdempotencyKey
+	search, err = client.PerformSearch(ctx, unknown.SearchInputs.Terms, &options)
+}
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Printf("Search %s: %s\n", search.ID, *search.Status)
+```
+
+[retry_loop](examples/core/retry_loop/main.go) does the same in your own retry loop, and
+[queue_job](examples/jobs/goroutines/main.go) keeps the key with a queued job.
 
 ## Configuration
 
@@ -300,7 +345,7 @@ values.
 ```go
 client, err := alsoasked.NewClientFromEnv(
 	alsoasked.WithEnvironment(alsoasked.EnvironmentSandbox),
-	// Production: leave WithMaxRetries at its default; 0 turns the client's retries off, so CI sees errors at once.
+	// Production: leave WithMaxRetries at its default of 2; 0 turns the client's retries off, for example in a test.
 	alsoasked.WithMaxRetries(0),
 )
 if err != nil {
@@ -324,14 +369,25 @@ fmt.Println("Credits:", account.Credits)
 | `WithUserAgentSuffix` | none | Text added to the `User-Agent` header. |
 
 Every method takes a `context.Context` first: its deadline, or cancelling it, bounds the whole call, retries included.
-`PerformSearch` and `WaitForSearch` also take `alsoasked.WithWaitTimeout`, 20 minutes by default.
+`PerformSearch` and `WaitForSearch` also take `alsoasked.WithWaitTimeout`, 20 minutes by default. Under the defaults
+a call can wait about 2.5 minutes for its last response headers (`StartSearch` 2.8, the POST of a one-term
+`PerformSearch` 4.2), and reading a large body takes more: a context deadline is the only total bound. A serverless
+handler sets one on each call, with `WithMaxRetryWait(0)` and `StartSearch` plus a webhook instead of `PerformSearch`;
+see [serverless](examples/serverless/lambda/main.go).
+
+The default transport reads the proxy from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (`http.ProxyFromEnvironment`), and
+never proxies a loopback address. TLS trusts the system's root certificates, so a `scratch` image needs
+`ca-certificates` copied in. With `WithHTTPClient`, the transport is yours: see
+[custom_http_client](examples/core/custom_http_client/main.go).
 
 ## Testing
 
 Use a sandbox key and `alsoasked.WithEnvironment(alsoasked.EnvironmentSandbox)`, so a test can never spend live
-credits. To test without the network, pass an `*http.Client` with a mock `http.RoundTripper` to `WithHTTPClient`. To
-test your webhook handler, `SignWebhookForTesting` in `github.com/AlsoAsked/also-asked-go/alsoaskedtest` signs a sample
-body the way AlsoAsked does:
+credits. To test without the network, pass an `*http.Client` with a mock `http.RoundTripper` to `WithHTTPClient`:
+[testing](examples/core/testing/main.go) answers a call that way. To test your webhook handler,
+`SignWebhookForTesting` in `github.com/AlsoAsked/also-asked-go/alsoaskedtest` signs a sample body the way AlsoAsked
+does, and the handler tests in [examples/webhooks](examples/webhooks/nethttp/main_test.go) deliver a valid, a
+tampered, a stale and an other-environment event with it:
 
 <!-- snippet: sign_webhook -->
 ```go
@@ -348,11 +404,12 @@ fmt.Printf("Event %s for search %s\n", *event.EventID, event.Search.ID)
 ## More
 
 - [API documentation](https://developers.alsoasked.com): the endpoints, webhooks, rate limits and credits in full
-- [Examples](https://github.com/AlsoAsked/also-asked-go/tree/main/examples): each program above, plus one with a
-  branch for every error type
+- [Examples](examples/README.md): each program above, the rest of the operations and helpers, and webhook handlers on
+  `net/http`, chi and gin
 - [CHANGELOG.md](CHANGELOG.md)
 - Bugs and feature requests: [open an issue](https://github.com/AlsoAsked/also-asked-go/issues). Help with your
   account: [alsoasked.com/contact](https://alsoasked.com/contact)
 - [SECURITY.md](SECURITY.md): reporting a security problem, the supported versions and verifying a release
 
-This module follows semantic versioning and targets API v1.1. Only the latest major version gets fixes. MIT licence.
+This module follows semantic versioning and targets API v1.1. Only the latest major version gets fixes. The Go
+versions it supports are in SECURITY.md. MIT licence.

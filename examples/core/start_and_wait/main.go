@@ -14,13 +14,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// snippet:start start_and_wait op.startSearch helper.waitForSearch
+	// snippet:start start_and_wait op.startSearch helper.waitForSearch helper.Search.isComplete
 	ctx := context.Background()
 	pending, err := client.StartSearch(ctx, []string{"When to plant out broad beans?"}, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("Started", pending.ID)
+	fmt.Printf("Started %s, complete: %t\n", pending.ID, pending.IsComplete())
 
 	search, err := client.WaitForSearch(ctx, pending.ID, alsoasked.WithWaitTimeout(2*time.Minute))
 	if err != nil {

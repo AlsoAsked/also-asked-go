@@ -41,7 +41,7 @@ run = [
   "python3 conformance/tools/sync_shared.py --check .",
   "python3 conformance/ci/release/check_template.py .",
   "python3 conformance/tools/readme_check.py README.md --language go --pre-release",
-  "python3 conformance/tools/snippets.py check --language go --target README.md --no-coverage",
+  "python3 conformance/tools/snippets.py check --language go --target README.md",
   "go run ./internal/cmd/genlocales -check",
   "golangci-lint config verify",
   "golangci-lint fmt --diff",
@@ -100,6 +100,18 @@ run = "go run ./internal/cmd/smoke -release"
 [tasks."health:audit"]
 description = "govulncheck on the module: it has no dependencies, so this covers the standard library of the newest patch release"
 run = "govulncheck ./..."
+[tasks."examples:test"]
+description = "The tests of the examples module: the webhook handlers, driven by signed sample deliveries"
+dir = "examples"
+run = "go test -race -count=1 ./..."
+
+[tasks."examples:run"]
+description = "Run every example and webhook handler against the conformance mock server (-write records the expected output)"
+run = "go run ./internal/cmd/runexamples"
+
+[tasks.snippets]
+description = "Copy the example regions into README.md"
+run = "python3 conformance/tools/snippets.py write --language go --target README.md"
 
 [tasks.check]
 description = "Run every check CI runs on a push"
