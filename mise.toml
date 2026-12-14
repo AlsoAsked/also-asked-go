@@ -104,9 +104,8 @@ run = "gorelease -base=none"
 [tasks.names]
 description = "The names check: the go/doc extractor, then conformance/tools/surface.py"
 run = [
-  "mkdir -p .names",
-  "go run ./internal/cmd/surface > .names/surface.json",
-  "python3 conformance/tools/surface.py check --language go --actual .names/surface.json",
+  # Outside the module, so that gorelease's module zip never sees a file that is being written.
+  'surface="$(mktemp)" && go run ./internal/cmd/surface > "$surface" && python3 conformance/tools/surface.py check --language go --actual "$surface"; status=$?; rm -f "$surface"; exit $status',
 ]
 
 [tasks.examples]
