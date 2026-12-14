@@ -8,6 +8,10 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- A loopback test of Go's keep-alive resend (`loopback_resend_test.go`, plan section 2.6): a raw TCP server keeps
+  the first connection alive and kills it after reading a keyed POST, and the test checks that `net/http` resends
+  that POST once, on a new connection, with the identical body and key, and that the SDK counts one attempt. The
+  mock-server runs never see a resend, because the mock closes every connection.
 - The conformance runner, in `conformance*_test.go` (package `alsoasked`, every top-level name prefixed `cf` so it
   never clashes with the library's own). `TestConformanceScenarios` plays every scenario and case of the pinned
   contract twice: in process, inside a `testing/synctest` bubble set to the scenario's start, against a scripted
