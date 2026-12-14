@@ -280,6 +280,10 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   `http://[::1]:/v1.1`) with a `*ConfigurationError` ("The base URL port must be from 1 to 65535."), where the
   trailing colon was accepted and read as the default port; `WithBaseURL`'s doc lists it. The message never holds the
   userinfo or the key, as for the other base URL refusals.
+- `AGENTS.md` says what `mise run check` covers (`lint`, `test`, `nofixtures`, `vuln`, `apidiff`, `names`, `examples`,
+  `conformance` and `coverage`) and lists what CI also runs and `check` leaves out: `examples:test`, `examples:run`,
+  `package`, `fuzz`, the socket-pass results check, the advisory examples tasks, the Go matrix and the smoke test; it
+  said `check` runs what CI runs except the Go matrix.
 
 ### Fixed
 
