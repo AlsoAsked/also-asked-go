@@ -133,13 +133,18 @@ func (l *retryLoop) classify(ex *exchange, r *reply) action {
 	if r.status >= http.StatusMultipleChoices {
 		typedStatus = r.parsedBody().kind
 	}
+	// A poll's 429 spends no retry, so its backoff grows with its run of 429s.
+	retryNumber := ex.retryNumber + 1
+	if ex.isPoll() && r.status == http.StatusTooManyRequests {
+		retryNumber = ex.rateLimitStreak
+	}
 	return classify(classification{
 		status:          r.status,
 		typedStatus:     typedStatus,
 		isPost:          ex.isPost(),
 		poll:            ex.isPoll(),
 		retryAfter:      l.errs.retryAfter(r),
-		retryNumber:     ex.retryNumber + 1,
+		retryNumber:     retryNumber,
 		conflictAttempt: ex.conflictAttempt + 1,
 		maxRetryWait:    ex.spec.maxRetryWait,
 	}, l.seams.random)

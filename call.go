@@ -156,11 +156,15 @@ type pendingPost struct {
 // exchange is one logical request's retry state, owned by the retry loop that
 // sends the spec.
 type exchange struct {
-	spec                *requestSpec
-	requestIDs          []string
-	rayIDs              []string
-	attemptNumber       int
-	retryNumber         int
+	spec          *requestSpec
+	requestIDs    []string
+	rayIDs        []string
+	attemptNumber int
+	retryNumber   int
+	// rateLimitStreak counts the 429s in a row at the end of the responses so
+	// far; the backoff of a poll's 429 grows with it, since a poll's 429 spends
+	// no retry.
+	rateLimitStreak     int
 	conflictAttempt     int
 	sawUncertainFailure bool
 	lastAttemptAt       time.Time
@@ -229,6 +233,11 @@ func (e *exchange) identity() *requestIdentity {
 // as the request's last.
 func (e *exchange) record(r *reply) {
 	e.lastReply = r
+	if r.status == http.StatusTooManyRequests {
+		e.rateLimitStreak++
+	} else {
+		e.rateLimitStreak = 0
+	}
 	if id := r.identifier("X-Request-Id"); id != "" {
 		e.requestIDs = append(e.requestIDs, id)
 	}

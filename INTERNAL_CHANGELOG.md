@@ -142,6 +142,17 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 - The conformance submodule moves from contract-v1.3.4 to the contract-v1.4.0 tag, which requires the pinned `gh`
   block in a tag-is-publish `release.yml` (this one has it) and corrects v1.3.4's class to a minor.
+- The conformance submodule moves from contract-v1.4.0 to the contract-v1.5.0 tag, a correction (a minor) that adds
+  `rate-limits/poll-429-backoff-grows` (501 results now). A poll's 429 without a usable `Retry-After` backs off by the
+  429s that poll request has had in a row, this one included, where every one of them waited the first backoff
+  (`backoff(1)`, 0.5 to 1 s) because a poll's 429 spends no `maxRetries` retry, so a poll that kept getting 429s was
+  sent about once a second for the whole 20-minute wait. `exchange.record` counts the run (`rateLimitStreak`: it
+  restarts at any other response), and `retryLoop.classify` hands it to the backoff for a poll's 429; a 429 with a
+  usable `Retry-After` waits as before and still counts in the run, a poll's 429 still isn't a `maxRetries` retry, a
+  5xx on the same poll is backed off by the retries it has spent, and the 429s of every other call are unchanged.
+  `pollbackoff_test.go` checks the waits (0.5, 1 and 2 s with `maxRetries` 0), the `Retry-After` case, the 5xx after
+  a run, the run starting again at the next poll, and a `GetAccount`'s 429s as before; the new scenario passes in the
+  in-process, wire and socket passes.
 - The `nofixtures` task requires `--- FAIL: TestConformanceFixturesArePresent` in the output of the `CI=true` run, so
   a copy that doesn't build, or a run that selects no test, no longer passes as the expected failure.
 - `export_test.go` has one webhook-clock export, `WithWebhookNowForTesting(func() time.Time)`, which both
