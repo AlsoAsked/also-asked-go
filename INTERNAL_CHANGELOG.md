@@ -8,6 +8,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- Three fuzz targets, `FuzzDecodeResponse`, `FuzzDecodeWebhook` and `FuzzVerifyWebhook` in `fuzz_test.go`, which
+  `go test` runs on their seed corpus (the agent that added them forgot their entry in 13d99ab).
+- The release workflow runs the `gh` of `mise.lock` (the shared `install-gh` block) and the release notes carry the
+  module's `h1:` hash (`GO_SUM`, set from `same_bytes.py go`), both from contract-v1.3.4. `conformance-skips.json` is
+  empty now: the empty idempotency key moved to `requests/empty-idempotency-key`, which Go doesn't run.
 - The `conformance` and `coverage` mise tasks, now part of `check`, and the tools behind them:
   `internal/cmd/checkresults` compares `.cache/conformance-results.json` with the manifest through
   `conformance/tools/check_results.py`, taking the SDK version from `version.go` and the contract tag from the
@@ -93,6 +98,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- The conformance submodule moves from contract-v1.3.2 to the contract-v1.3.4 tag (v1.3.3 added the scenario that
+  `StartSearch` has no wait bound, and its pin had no entry; v1.3.4 splits the empty idempotency key out of
+  `requests/malformed-idempotency-key`, so Go's skip is gone).
 - The development history moved from `CHANGELOG.md` to this file. `CHANGELOG.md` now lists only the changes users of the SDK need to know about, starting with "Initial release".
 - The conformance submodule moves to 234d219, the commit the contract-v1.0.0 tag will name.
 - The conformance submodule moves to b29858b, whose names table lists the stub's names, so the names check reports
