@@ -13,8 +13,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   that against the mock server. The `package (Go 1.26)` CI job runs it on the floor.
 - yamllint in `lint`, on the tracked YAML outside `.github/workflows` (plan section 4.1), installed with hashes into a
   throwaway venv under `.cache/`, as the TypeScript SDK does.
-- Three fuzz targets, `FuzzDecodeResponse`, `FuzzDecodeWebhook` and `FuzzVerifyWebhook` in `fuzz_test.go`, which
-  `go test` runs on their seed corpus (the agent that added them forgot their entry in 13d99ab).
+- Three fuzz targets in `fuzz_test.go`, `FuzzDecodeResponseBodies`, `FuzzDecodeWebhookBody` and `FuzzVerifyWebhook`
+  (since split in `FuzzVerifyWebhookInputs` and `FuzzVerifyWebhookSigned`), which `go test` runs on their seed corpus
+  (the agent that added them forgot their entry in 13d99ab).
 - The release workflow runs the `gh` of `mise.lock` (the shared `install-gh` block) and the release notes carry the
   module's `h1:` hash (`GO_SUM`, set from `same_bytes.py go`), both from contract-v1.3.4. `conformance-skips.json` is
   empty now: the empty idempotency key moved to `requests/empty-idempotency-key`, which Go doesn't run.
@@ -27,10 +28,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   Python: a Go `httptest.Server` whose handler is the in-process matcher serves the exchanges of each scenario that
   the socket pass runs (faults by hijacking and closing the connection, a manual clock for the seams), and the
   runner's usual checks read its verdict. It is not reported in the results file.
-- `idempotency_key_test.go`: a table test of steps s2 to s9 of `requests/malformed-idempotency-key` (256 characters,
-  space, double quote, comma, backslash, trailing newline, tab, non-ASCII) on `PerformSearch` and `StartSearch`: each
-  is an `*InvalidArgumentError` naming `IdempotencyKey` and sends no request; a second test records that the empty
-  key of step s1, which `conformance-skips.json` skips, means "generate one" in Go.
+- `idempotency_key_test.go`: a table test of steps s1 to s8 of `requests/malformed-idempotency-key` at
+  contract-v1.3.4 (256 characters, space, double quote, comma, backslash, trailing newline, tab, non-ASCII) on
+  `PerformSearch` and `StartSearch`: each is an `*InvalidArgumentError` naming `IdempotencyKey` and sends no request;
+  a second test records that the empty key, which is the scenario `requests/empty-idempotency-key` (`onlyFor` the
+  other five SDKs, so Go doesn't run it), means "generate one" in Go.
 - The typed decoders (`wire.go`): unexported wire structs for a search, a history page, the account and a v1.1
   webhook body, with lenient field types whose `UnmarshalJSON` never fails (`optText`, `optBool`, `optFloat`,
   `lenInt`, `lenTime`: `encoding/json` allocates a pointer before it finds a type mismatch and refuses `52.0`, so
