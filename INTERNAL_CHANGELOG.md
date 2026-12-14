@@ -8,6 +8,10 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- `coverage_test.go`: tests of the webhook, retry and error branches that the scenarios and the earlier unit tests
+  leave out (the body cap's use of a `Content-Length` header, a failing body read, the v1 normalisation's refusals,
+  the retry loop's checks before a sleep, a failing sleep seam, a cancelled delete confirmation, a wait bound that
+  passes between polls), so the webhook, retry and error files reach 100 % statement coverage.
 - A loopback test of Go's keep-alive resend (`loopback_resend_test.go`, plan section 2.6): a raw TCP server keeps
   the first connection alive and kills it after reading a keyed POST, and the test checks that `net/http` resends
   that POST once, on a new connection, with the identical body and key, and that the SDK counts one attempt. The
