@@ -8,6 +8,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- The `fuzz` mise task, which fuzzes each of the four targets for 30 seconds, and a step for it in the Go 1.27 cell of
+  the `test` job. `FuzzVerifyWebhook` is split in two: `FuzzVerifyWebhookInputs` gives the verifier arbitrary headers,
+  keys and bodies and expects an event or a typed error; `FuzzVerifyWebhookSigned` fixes a valid key and fuzzes the
+  body and the timestamp offset, so a body signed within the tolerance is never refused and one outside it is
+  refused for its time alone.
 - `conformance_httptest_test.go`: `TestConformanceThroughAnHTTPTestServer`, an extra pass in every matrix cell with no
   Python: a Go `httptest.Server` whose handler is the in-process matcher serves the exchanges of each scenario that
   the socket pass runs (faults by hijacking and closing the connection, a manual clock for the seams), and the

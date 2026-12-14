@@ -89,10 +89,9 @@ func FuzzDecodeWebhookBody(f *testing.F) {
 	})
 }
 
-// FuzzVerifyWebhook gives the verifier arbitrary headers, keys and bodies: it
-// returns an event or one of its typed errors, and a body that is signed
-// correctly and fresh is never refused for its signature or its time.
-func FuzzVerifyWebhook(f *testing.F) {
+// FuzzVerifyWebhookInputs gives the verifier arbitrary headers, keys and
+// bodies: it returns an event or one of its typed errors, never a panic.
+func FuzzVerifyWebhookInputs(f *testing.F) {
 	body := alsoaskedtest.SampleWebhookBody()
 	signed := alsoaskedtest.SignWebhookForTesting(body, fuzzKey, fuzzNow)
 	f.Add(body, signed.Get("X-Alsoasked-Timestamp"), signed.Get("X-Alsoasked-Signature"), fuzzKey)
@@ -104,15 +103,29 @@ func FuzzVerifyWebhook(f *testing.F) {
 		headers.Set("X-Alsoasked-Signature", signature)
 		_, err := VerifyWebhook(raw, headers, key, withWebhookNow(func() time.Time { return fuzzNow }))
 		assertWebhookError(t, err)
-		if validateSigningKey(key) != nil {
-			return
-		}
-		fresh := alsoaskedtest.SignWebhookForTesting(raw, key, fuzzNow)
-		_, err = VerifyWebhook(raw, fresh, key, withWebhookNow(func() time.Time { return fuzzNow }))
-		if verification, ok := errors.AsType[*WebhookVerificationError](err); ok {
-			t.Errorf("a correctly signed fresh body was refused: %v", verification.Reason)
-		}
+	})
+}
+
+// FuzzVerifyWebhookSigned fixes a valid signing key and fuzzes the body and
+// the timestamp: a body signed within 300 seconds of the clock, either way, is
+// never refused for its signature or its time, and one outside is refused for
+// its time alone.
+func FuzzVerifyWebhookSigned(f *testing.F) {
+	f.Add(alsoaskedtest.SampleWebhookBody(), int16(0))
+	f.Add([]byte(`{}`), int16(300))
+	f.Add([]byte(`{}`), int16(-301))
+	f.Add([]byte(``), int16(1000))
+	f.Fuzz(func(t *testing.T, raw []byte, offsetSeconds int16) {
+		signed := alsoaskedtest.SignWebhookForTesting(raw, fuzzKey, fuzzNow.Add(time.Duration(offsetSeconds)*time.Second))
+		_, err := VerifyWebhook(raw, signed, fuzzKey, withWebhookNow(func() time.Time { return fuzzNow }))
 		assertWebhookError(t, err)
+		verification, refused := errors.AsType[*WebhookVerificationError](err)
+		switch {
+		case offsetSeconds >= -300 && offsetSeconds <= 300 && refused:
+			t.Errorf("a body signed %d s from the clock was refused: %v", offsetSeconds, verification.Reason)
+		case (offsetSeconds < -300 || offsetSeconds > 300) && (!refused || verification.Reason != WebhookVerificationReasonTimestampOutsideTolerance):
+			t.Errorf("a body signed %d s from the clock gave %v", offsetSeconds, err)
+		}
 	})
 }
 

@@ -136,6 +136,9 @@ jobs:
       - name: Coverage floor
         if: ${{ matrix.go == '1.27' }}
         run: mise run coverage
+      - name: Fuzz the decoders and the webhook verifier
+        if: ${{ matrix.go == '1.27' }}
+        run: mise run fuzz
   # Standard-library findings depend on the Go release, so govulncheck runs on the newest patch of both.
   vuln:
     name: govulncheck (Go ${{ matrix.go }})
