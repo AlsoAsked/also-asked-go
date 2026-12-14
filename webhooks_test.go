@@ -153,7 +153,8 @@ func runVector(t *testing.T, v *vector, form string) {
 		t.Fatal(err)
 	}
 	var event *alsoasked.WebhookEvent
-	options := append(v.options(), alsoasked.WithWebhookNowForTesting(vectorNow(v)))
+	now := vectorNow(v)
+	options := append(v.options(), alsoasked.WithWebhookNowForTesting(func() time.Time { return now }))
 	if form == "raw" {
 		event, err = alsoasked.VerifyWebhook(body, v.header(), v.SigningKey, options...)
 	} else {
