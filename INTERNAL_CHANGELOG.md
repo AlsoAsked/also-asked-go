@@ -8,6 +8,14 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- The `conformance` and `coverage` mise tasks, now part of `check`, and the tools behind them:
+  `internal/cmd/checkresults` compares `.cache/conformance-results.json` with the manifest through
+  `conformance/tools/check_results.py`, taking the SDK version from `version.go` and the contract tag from the
+  contract, and adding `--socket-pass` when `ALSOASKED_PASSES` lists `socket`; `internal/cmd/coverfloor` reads the
+  coverage profile (merging the test binaries) and fails below 90 % overall or below 100 % in the webhook, retry and
+  error files, locale constants excluded. The `test (Go 1.26)` and `test (Go 1.27)` jobs run the in-process pass, the
+  wire cases and the results check, with Python 3.11 from `actions/setup-python`; the socket pass and the coverage
+  floor run on Go 1.27 only. The workflow carries the template's `coverage-floor` block, and `.cache/` is ignored.
 - `coverage_test.go`: tests of the webhook, retry and error branches that the scenarios and the earlier unit tests
   leave out (the body cap's use of a `Content-Length` header, a failing body read, the v1 normalisation's refusals,
   the retry loop's checks before a sleep, a failing sleep seam, a cancelled delete confirmation, a wait bound that
