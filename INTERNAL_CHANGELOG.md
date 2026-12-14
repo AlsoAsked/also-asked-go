@@ -39,13 +39,17 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   `json.Unmarshal` and map once to the public models. Nothing calls them yet: `decode_differential_test.go`
   decodes 903 bodies (every reply body of the conformance scenarios, the webhook vectors and recorded bodies, the
   sample body and about 100 hand-written ones that give each field the wrong type) with the typed and the tree
-  decoders and requires the same models or the same refusal. The one known difference is that `encoding/json`
-  matches object keys without regard to case (`"ID"` reads as `id`), which the tree decoder does not.
+  decoders and requires the same models or the same refusal.
 - `memory_test.go`: `TestDecodeMemoryReport`, skipped unless `ALSOASKED_MEMORY_REPORT` is set, generates a depth-3
   search body at test time (`ALSOASKED_MEMORY_TERMS`, default 1,000, times `ALSOASKED_MEMORY_BRANCH`, default 8) and
   logs `GetSearch`'s peak heap above the baseline (`runtime/metrics`), the bytes allocated and the time. Before the
   typed decoder: a 68 MB body (230 terms) peaked at 555 MB (8.1×) and allocated 919 MB; a 300 MB body (1,000 terms,
   584,000 results) peaked at 2,380 MB and took 3.8 s.
+- `memory_test.go`: `TestDecodeWebhookV1MemoryReport`, with the same settings, generates a v1 webhook body as the live
+  API sends it (every descendant listed again at the top level, so about twice the size of the v1.1 body of the same
+  terms) and logs `readWebhook`'s peak heap, bytes allocated and time. Before the typed v1 path: a 16 MB body (20
+  terms) peaked at 91 MB (5.4×) and allocated 380 MB in 0.88 s; a 34 MB body (40 terms) peaked at 212 MB (6.2×) and
+  allocated 760 MB in 1.3 s.
 - The `conformance` and `coverage` mise tasks, now part of `check`, and the tools behind them:
   `internal/cmd/checkresults` compares `.cache/conformance-results.json` with the manifest through
   `conformance/tools/check_results.py`, taking the SDK version from `version.go` and the contract tag from the
@@ -144,16 +148,26 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 - The conformance runner moves to the external test package `alsoasked_test` and drops its `cf` name prefix: it uses
   only exported names, and the test-only exports it needs (`SeamOptions`, `WebhookNowOptions`, `ClientBaseURL`,
   `ResolvedDefaults`, `SDKVersion`) live in `export_test.go`, which replaces `conformance_adapter_test.go`.
-- Every model body (`GetAccount`, `ListSearches`, `GetSearch`, the polls, the POST's search and a v1.1 webhook
-  body) is decoded by the typed wire structs of `wire.go` with one `json.Unmarshal` and mapped once to the public
+- Every model body (`GetAccount`, `ListSearches`, `GetSearch`, the polls, the POST's search and a webhook body) is
+  read by the scanner of `wirescan.go` into the typed wire structs of `wire.go` and mapped once to the public
   models, where each body went through a generic `map[string]any` tree before. A tree costs about eight times the
   body: on a 68 MB depth-3 body (230 terms, 134,320 results) `GetSearch` peaked at 555 MB and allocated 919 MB;
   now 220 MB (3.2×) and 522 MB, in 0.5 s instead of 0.9 s. On a 300 MB body (1,000 terms, 584,000 results, the
   README's "about 250 MB" figure) it peaked at 2,380 MB in 3.8 s; now 998 MB (3.3×) in 2.5 s. What is left is the
   body, the wire tree and the models, all live at the end of the decoding; only a streaming decoder would go lower.
   The tree decoders moved to `decode_reference_test.go` as the oracle of the differential test and kept
-  `parseJSON` for error bodies and for the v1 webhook normalisation, which is normalised on a tree and then decoded
-  as a search. `FuzzDecodeResponseBodies` and `FuzzDecodeWebhookBody` fuzz the typed decoders.
+  `parseJSON` for error bodies. `FuzzDecodeResponseBodies` and `FuzzDecodeWebhookBody` fuzz the typed decoders and
+  compare their models with the tree decoders'.
+- The v1 webhook body is no longer parsed into a generic tree, normalised, marshalled and decoded again: it is read
+  once into the wire structs and normalised on them (`webhookv1.go`). The positions are rebuilt while mapping, a
+  query's status comes from its kept results, and a copy of a child result at the top level is found by comparing
+  the SHA-256 of each top-level result's canonical JSON (keys sorted, a repeated key keeping its last value, numbers
+  by value, unknown fields counted) with those of the results below the kept roots, computed from the body's own
+  bytes in one reused buffer, so no tree is built and the comparison is the one the tree gave. Peak heap above the
+  baseline on a generated live v1 body, before and after: 16 MB (20 terms) 91 MB (5.4×), 380 MB allocated, 0.88 s;
+  now 39 MB (2.4×), 49 MB, 0.15 s. 34 MB (40 terms) 212 MB (6.2×), 760 MB, 1.3 s; now 79 MB (2.3×), 98 MB, 0.27 s.
+  A v1.1 body of 5 MB (the same 20 terms) is 3.1× to 3.2× either way. `coverfloor`'s list of files at 100 % names
+  `webhookv1.go` where it named `webhookdecode.go`, which is gone.
 - Doc comments: `PerformSearch`, `WithRequestTimeout` and `WithWaitTimeout` name every trigger of the async POST
   (a ctx deadline, a request timeout or a wait timeout below about 100 seconds) and what it costs a one-term
   search; `IterateSearches` gives its blocking time; `WithBaseURL` says the environment is still read from the key's
@@ -229,6 +243,16 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Fixed
 
+- The typed decoders match JSON keys exactly. `encoding/json` also matches a key that differs only in case, so
+  `{"ID":"a"}` decoded to a search, `{"Id":"acc"}` to an account, `"Status"`, `"QUERIES"` and `"Created_At"` were read
+  as the real fields, a v1 body with `"Event_ID"` was taken for a v1.1 one and `"EVENT_ID":5` made a v1 body
+  malformed; the contract ignores unknown fields at every level (`decoding/2xx-without-id`). `wirescan.go` reads the
+  body in place instead of `json.Unmarshal`: `json.Valid` and the UTF-8 and BOM checks first, then a walk over the
+  bytes that matches each key by its unescaped bytes and hands the value to its lenient type, so nothing is copied
+  or buffered (`json.Decoder` would hold a copy of the body) and a repeated key keeps its last value. `GetSearch`
+  on a 5 MB body peaks at 19 MB (3.2×) against 18 MB (3.1×) and runs in 41 ms against 46 ms. The differential test
+  and both decoder fuzz targets (run for 150 s each) now cover keys in another case, escaped keys, repeated keys and
+  v1 copies that differ only in number spelling, string escapes or unknown fields.
 - An attempt that the context's deadline ends counts as timed out, as `transport.go`'s comment already said, so the
   `Cause` of a `SearchOutcomeUnknownError` after a deadline is an `*APITimeoutError` ("The request timed out.") that
   still matches `context.DeadlineExceeded`, as the contract's `ApiTimeoutError` row asks ("the deadline expired with

@@ -7,16 +7,12 @@ import (
 	"math"
 	"strconv"
 	"time"
-	"unicode/utf8"
 )
 
 // The wire types below are what the API's JSON is decoded into, before it is
 // mapped once to the public models. They are lenient the way the contract
-// asks, and a field of the wrong type is never an error. encoding/json skips a
-// plain string, bool or list field of the wrong type and leaves its zero
-// value, but it allocates a pointer before it finds the mismatch, and it
-// refuses an integer written 52.0, so the optional fields and the numbers use
-// the types here, whose UnmarshalJSON never fails.
+// asks, and a field of the wrong type is never an error: each field has a type
+// whose UnmarshalJSON never fails, and wirescan.go reads the keys exactly.
 
 // stringLiteral reads a JSON string.
 func stringLiteral(b []byte) (string, bool) {
@@ -174,116 +170,92 @@ func (p *presentText) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// wireResult is a result. bad is set where its own list of results, or one
+// below it, isn't a list of objects, which only a v1 webhook body refuses.
 type wireResult struct {
-	Question             string       `json:"question"`
-	Position             []lenInt     `json:"position"`
-	AnswerExcerpt        optText      `json:"answer_excerpt"`
-	AnswerHref           optText      `json:"answer_href"`
-	AnswerPageTitle      optText      `json:"answer_page_title"`
-	AiOverview           bool         `json:"ai_overview"`
-	AiOverviewHrefs      []string     `json:"ai_overview_hrefs"`
-	AiOverviewPageTitles []string     `json:"ai_overview_page_titles"`
-	Results              []wireResult `json:"results"`
+	Question             optText
+	Position             []lenInt
+	AnswerExcerpt        optText
+	AnswerHref           optText
+	AnswerPageTitle      optText
+	AiOverview           optBool
+	AiOverviewHrefs      []string
+	AiOverviewPageTitles []string
+	Results              []wireResult
+
+	bad bool
 }
 
 type wireQuery struct {
-	Term             string       `json:"term"`
-	Status           string       `json:"status"`
-	LanguageFallback optBool      `json:"language_fallback"`
-	RegionFallback   optBool      `json:"region_fallback"`
-	Results          []wireResult `json:"results"`
+	Term             optText
+	Status           optText
+	LanguageFallback optBool
+	RegionFallback   optBool
+	Results          []wireResult
+
+	// raws is the JSON text of each result of Results, for a v1 body to
+	// find the copies in.
+	raws [][]byte
+	bad  bool
 }
 
 // wireSearchBase is what a search and a search history item share.
 type wireSearchBase struct {
-	ID        optText  `json:"id"`
-	Language  optText  `json:"language"`
-	Region    optText  `json:"region"`
-	Latitude  optFloat `json:"latitude"`
-	Longitude optFloat `json:"longitude"`
-	Status    optText  `json:"status"`
-	Deleted   bool     `json:"deleted"`
-	Depth     lenInt   `json:"depth"`
-	Cached    optBool  `json:"cached"`
-	CreatedAt lenTime  `json:"created_at"`
-	UpdatedAt lenTime  `json:"updated_at"`
-	CachedAt  lenTime  `json:"cached_at"`
+	ID        optText
+	Language  optText
+	Region    optText
+	Latitude  optFloat
+	Longitude optFloat
+	Status    optText
+	Deleted   optBool
+	Depth     lenInt
+	Cached    optBool
+	CreatedAt lenTime
+	UpdatedAt lenTime
+	CachedAt  lenTime
 }
 
-// wireSearch is a search. Queries is a pointer so that a queries the API sent,
-// whatever its type, shows apart from one it left out or sent as null.
+// wireSearch is a search. QueriesSent tells a queries the API sent, whatever
+// its type, from one it left out or sent as null; bad is as for a result.
 type wireSearch struct {
 	wireSearchBase
 
-	Queries *[]wireQuery `json:"queries"`
+	Queries     []wireQuery
+	QueriesSent bool
+	bad         bool
 }
 
 type wireSummary struct {
 	wireSearchBase
 
-	Terms []string `json:"terms"`
+	Terms []string
 }
 
 type wirePage struct {
-	Results []wireSummary `json:"results"`
-	Total   lenInt        `json:"total"`
-	Page    lenInt        `json:"page"`
+	Results []wireSummary
+	Total   lenInt
+	Page    lenInt
 }
 
 type wireAccount struct {
-	ID             optText `json:"id"`
-	Name           string  `json:"name"`
-	Email          string  `json:"email"`
-	PlanType       string  `json:"plan_type"`
-	Credits        lenInt  `json:"credits"`
-	WebCredits     lenInt  `json:"web_credits"`
-	APICredits     lenInt  `json:"api_credits"`
-	CreditsResetAt lenTime `json:"credits_reset_at"`
-	RegisteredAt   lenTime `json:"registered_at"`
+	ID             optText
+	Name           optText
+	Email          optText
+	PlanType       optText
+	Credits        lenInt
+	WebCredits     lenInt
+	APICredits     lenInt
+	CreditsResetAt lenTime
+	RegisteredAt   lenTime
 }
 
-// wireWebhook is a v1.1 webhook body: the search, and the envelope's fields.
+// wireWebhook is a webhook body: the search, and the envelope's fields.
 type wireWebhook struct {
 	wireSearch
 
-	EventID     presentText `json:"event_id"`
-	EventType   optText     `json:"event_type"`
-	Environment optText     `json:"environment"`
-}
-
-// unmarshalWire decodes a JSON object body into a wire type. A body that is
-// empty, isn't UTF-8, doesn't start with an object (a byte order mark included)
-// or isn't one complete JSON value is refused; a field of the wrong type is
-// skipped, as encoding/json does.
-func unmarshalWire(body []byte, wire any) error {
-	if len(body) == 0 {
-		return errors.Join(errDecode, errors.New("empty body"))
-	}
-	if !utf8.Valid(body) {
-		return errors.Join(errDecode, errors.New("body isn't UTF-8"))
-	}
-	if !startsWithObject(body) {
-		return errors.Join(errDecode, errors.New("the body isn't a JSON object"))
-	}
-	err := json.Unmarshal(body, wire)
-	var typeErr *json.UnmarshalTypeError
-	if err != nil && !errors.As(err, &typeErr) {
-		return errors.Join(errDecode, err)
-	}
-	return nil
-}
-
-// startsWithObject reports whether the first byte after JSON whitespace opens
-// an object.
-func startsWithObject(body []byte) bool {
-	for _, b := range body {
-		switch b {
-		case ' ', '\t', '\n', '\r':
-		default:
-			return b == '{'
-		}
-	}
-	return false
+	EventID     presentText
+	EventType   optText
+	Environment optText
 }
 
 // orEmpty returns a decoded list of strings, empty where it was null or absent.
@@ -300,7 +272,7 @@ func (w *wireSearchBase) common(what string) (searchCommon, error) {
 	}
 	common := searchCommon{
 		id:        w.ID.s,
-		deleted:   w.Deleted,
+		deleted:   w.Deleted.v,
 		cached:    w.Cached.ptr(),
 		createdAt: w.CreatedAt.orEpoch(),
 		updatedAt: w.UpdatedAt.orEpoch(),
@@ -328,6 +300,21 @@ func (w *wireSearchBase) common(what string) (searchCommon, error) {
 	return common, nil
 }
 
+// mapResult maps a result whose position is the one given.
+func mapResult(w *wireResult, position []int, children []Result) Result {
+	return Result{
+		Question:             w.Question.s,
+		Position:             position,
+		AnswerExcerpt:        w.AnswerExcerpt.ptr(),
+		AnswerHref:           w.AnswerHref.ptr(),
+		AnswerPageTitle:      w.AnswerPageTitle.ptr(),
+		AiOverview:           w.AiOverview.v,
+		AiOverviewHrefs:      orEmpty(w.AiOverviewHrefs),
+		AiOverviewPageTitles: orEmpty(w.AiOverviewPageTitles),
+		Results:              children,
+	}
+}
+
 func mapResults(wire []wireResult) []Result {
 	out := make([]Result, len(wire))
 	for i := range wire {
@@ -336,17 +323,7 @@ func mapResults(wire []wireResult) []Result {
 		for j, p := range w.Position {
 			position[j] = int(p.n)
 		}
-		out[i] = Result{
-			Question:             w.Question,
-			Position:             position,
-			AnswerExcerpt:        w.AnswerExcerpt.ptr(),
-			AnswerHref:           w.AnswerHref.ptr(),
-			AnswerPageTitle:      w.AnswerPageTitle.ptr(),
-			AiOverview:           w.AiOverview,
-			AiOverviewHrefs:      orEmpty(w.AiOverviewHrefs),
-			AiOverviewPageTitles: orEmpty(w.AiOverviewPageTitles),
-			Results:              mapResults(w.Results),
-		}
+		out[i] = mapResult(w, position, mapResults(w.Results))
 	}
 	return out
 }
@@ -356,8 +333,8 @@ func mapQueries(wire []wireQuery) []Query {
 	for i := range wire {
 		w := &wire[i]
 		out[i] = Query{
-			Term:             w.Term,
-			Status:           QueryStatus(w.Status),
+			Term:             w.Term.s,
+			Status:           QueryStatus(w.Status.s),
 			LanguageFallback: w.LanguageFallback.ptr(),
 			RegionFallback:   w.RegionFallback.ptr(),
 			Results:          mapResults(w.Results),
@@ -368,13 +345,14 @@ func mapQueries(wire []wireQuery) []Query {
 
 // search maps a decoded wire search to the public model.
 func (w *wireSearch) search(meta *ResponseMeta) (*Search, error) {
+	return w.build(meta, mapQueries(w.Queries), w.QueriesSent)
+}
+
+// build maps a wire search with the queries and whether the body sent them.
+func (w *wireSearch) build(meta *ResponseMeta, queries []Query, queriesSent bool) (*Search, error) {
 	common, err := w.common("search")
 	if err != nil {
 		return nil, err
-	}
-	var queries []wireQuery
-	if w.Queries != nil {
-		queries = *w.Queries
 	}
 	return &Search{
 		ID:          common.id,
@@ -388,36 +366,40 @@ func (w *wireSearch) search(meta *ResponseMeta) (*Search, error) {
 		CreatedAt:   common.createdAt,
 		UpdatedAt:   common.updatedAt,
 		CachedAt:    common.cachedAt,
-		Queries:     mapQueries(queries),
+		Queries:     queries,
 		Meta:        meta,
 
-		queriesSent: w.Queries != nil,
+		queriesSent: queriesSent,
 	}, nil
 }
 
 // readSearch decodes a search body.
 func readSearch(body []byte, meta *ResponseMeta) (*Search, error) {
-	var wire wireSearch
-	if err := unmarshalWire(body, &wire); err != nil {
+	s, err := openBody(body)
+	if err != nil {
 		return nil, err
 	}
+	var wire wireSearch
+	s.search(&wire)
 	return wire.search(meta)
 }
 
 // readAccount decodes the account body.
 func readAccount(body []byte, meta *ResponseMeta) (*Account, error) {
-	var wire wireAccount
-	if err := unmarshalWire(body, &wire); err != nil {
+	s, err := openBody(body)
+	if err != nil {
 		return nil, err
 	}
+	var wire wireAccount
+	s.account(&wire)
 	if !wire.ID.ok {
 		return nil, errors.Join(errDecode, errors.New("the response has no account id"))
 	}
 	return &Account{
 		ID:                wire.ID.s,
-		Name:              wire.Name,
-		Email:             wire.Email,
-		PlanType:          PlanType(wire.PlanType),
+		Name:              wire.Name.s,
+		Email:             wire.Email.s,
+		PlanType:          PlanType(wire.PlanType.s),
 		Credits:           wire.Credits.n,
 		PlanCredits:       wire.WebCredits.n,
 		PayAsYouGoCredits: wire.APICredits.n,
@@ -429,16 +411,18 @@ func readAccount(body []byte, meta *ResponseMeta) (*Account, error) {
 
 // readPage decodes one page of the search history.
 func readPage(body []byte, meta *ResponseMeta) (*SearchPage, error) {
-	var wire wirePage
-	if err := unmarshalWire(body, &wire); err != nil {
+	s, err := openBody(body)
+	if err != nil {
 		return nil, err
 	}
+	var wire wirePage
+	s.page(&wire)
 	results := make([]SearchSummary, len(wire.Results))
 	for i := range wire.Results {
 		w := &wire.Results[i]
-		common, err := w.common("search")
-		if err != nil {
-			return nil, err
+		common, commonErr := w.common("search")
+		if commonErr != nil {
+			return nil, commonErr
 		}
 		results[i] = SearchSummary{
 			ID:          common.id,
@@ -459,21 +443,36 @@ func readPage(body []byte, meta *ResponseMeta) (*SearchPage, error) {
 }
 
 // readWebhook decodes an authentic webhook body into its event envelope. A v1
-// body, which has no event_id, is normalised on a JSON tree first.
+// body, which has no event_id, is normalised first.
 func readWebhook(raw []byte) (*WebhookEvent, error) {
-	var wire wireWebhook
-	if err := unmarshalWire(raw, &wire); err != nil {
+	s, err := openBody(raw)
+	if err != nil {
 		return nil, err
 	}
+	var wire wireWebhook
+	s.webhook(&wire)
 	if !wire.ID.ok || (wire.EventID.present && !wire.EventID.isString) {
 		return nil, errWebhookBody
 	}
-	if !wire.EventID.present {
-		return readWebhookV1(raw)
+	v1 := !wire.EventID.present
+	var (
+		queries []Query
+		sent    bool
+	)
+	if v1 {
+		queries, sent, err = v1Normalised(&wire)
+	} else {
+		queries, sent = mapQueries(wire.Queries), wire.QueriesSent
 	}
-	search, err := wire.search(nil)
 	if err != nil {
 		return nil, err
+	}
+	search, err := wire.build(nil, queries, sent)
+	if err != nil {
+		return nil, err
+	}
+	if v1 {
+		return &WebhookEvent{Format: WebhookFormatV1, Search: *search}, nil
 	}
 	eventID := wire.EventID.text
 	event := &WebhookEvent{Format: WebhookFormatV11, EventID: &eventID, Search: *search}
@@ -486,29 +485,4 @@ func readWebhook(raw []byte) (*WebhookEvent, error) {
 		event.Environment = &environment
 	}
 	return event, nil
-}
-
-// readWebhookV1 normalises a v1 body on a JSON tree, and decodes the result.
-func readWebhookV1(raw []byte) (*WebhookEvent, error) {
-	tree, err := parseJSON(raw)
-	if err != nil {
-		return nil, err
-	}
-	body, err := requireObject(tree)
-	if err != nil {
-		return nil, err
-	}
-	normalised, err := normaliseV1(body)
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(normalised)
-	if err != nil {
-		return nil, errors.Join(errWebhookBody, err)
-	}
-	search, err := readSearch(data, nil)
-	if err != nil {
-		return nil, err
-	}
-	return &WebhookEvent{Format: WebhookFormatV1, Search: *search}, nil
 }
