@@ -352,6 +352,9 @@ func TestCancelledSearchPostCarriesTheKey(t *testing.T) {
 		if !ok || !errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || unknown.IdempotencyKey != "k-1" {
 			t.Errorf("err = %v", err)
 		}
+		if _, isTimeout := errors.AsType[*APITimeoutError](unknown.Cause); isTimeout {
+			t.Error("a cancel is not a time limit")
+		}
 		if len(stack.seen()) != 1 {
 			t.Errorf("%d requests", len(stack.seen()))
 		}
@@ -390,14 +393,20 @@ func TestADeadlineAfterAnAmbiguousPostWrapsDeadlineExceeded(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 		defer cancel()
 		_, err := newUnitClient(t, stack).StartSearch(ctx, []string{"coffee"}, nil)
-		if _, ok := errors.AsType[*SearchOutcomeUnknownError](err); !ok || !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("err = %v", err)
+		unknown, ok := errors.AsType[*SearchOutcomeUnknownError](err)
+		if !ok || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("err = %v", err)
+		}
+		// The deadline is a time limit, so the last attempt's error is a timeout.
+		timeout, isTimeout := errors.AsType[*APITimeoutError](unknown.Cause)
+		if !isTimeout || !errors.Is(timeout, context.DeadlineExceeded) {
+			t.Errorf("Cause = %#v", unknown.Cause)
 		}
 	})
 }
 
-// TestADeadlineWithoutASearchIsATimeoutError checks that A deadline without
-// A search is A timeout error.
+// TestADeadlineWithoutASearchIsATimeoutError checks that a deadline without
+// a search is a timeout error.
 func TestADeadlineWithoutASearchIsATimeoutError(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

@@ -28,6 +28,21 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   space, double quote, comma, backslash, trailing newline, tab, non-ASCII) on `PerformSearch` and `StartSearch`: each
   is an `*InvalidArgumentError` naming `IdempotencyKey` and sends no request; a second test records that the empty
   key of step s1, which `conformance-skips.json` skips, means "generate one" in Go.
+- The typed decoders (`wire.go`): unexported wire structs for a search, a history page, the account and a v1.1
+  webhook body, with lenient field types whose `UnmarshalJSON` never fails (`optText`, `optBool`, `optFloat`,
+  `lenInt`, `lenTime`: `encoding/json` allocates a pointer before it finds a type mismatch and refuses `52.0`, so
+  plain `*string` fields and `int64` fields would not match the contract) and a `queries` pointer that keeps "the
+  API sent queries" for `IsComplete`. `readSearch`, `readPage`, `readAccount` and `readWebhook` decode with one
+  `json.Unmarshal` and map once to the public models. Nothing calls them yet: `decode_differential_test.go`
+  decodes 903 bodies (every reply body of the conformance scenarios, the webhook vectors and recorded bodies, the
+  sample body and about 100 hand-written ones that give each field the wrong type) with the typed and the tree
+  decoders and requires the same models or the same refusal. The one known difference is that `encoding/json`
+  matches object keys without regard to case (`"ID"` reads as `id`), which the tree decoder does not.
+- `memory_test.go`: `TestDecodeMemoryReport`, skipped unless `ALSOASKED_MEMORY_REPORT` is set, generates a depth-3
+  search body at test time (`ALSOASKED_MEMORY_TERMS`, default 1,000, times `ALSOASKED_MEMORY_BRANCH`, default 8) and
+  logs `GetSearch`'s peak heap above the baseline (`runtime/metrics`), the bytes allocated and the time. Before the
+  typed decoder: a 68 MB body (230 terms) peaked at 555 MB (8.1×) and allocated 919 MB; a 300 MB body (1,000 terms,
+  584,000 results) peaked at 2,380 MB and took 3.8 s.
 - The `conformance` and `coverage` mise tasks, now part of `check`, and the tools behind them:
   `internal/cmd/checkresults` compares `.cache/conformance-results.json` with the manifest through
   `conformance/tools/check_results.py`, taking the SDK version from `version.go` and the contract tag from the
@@ -127,6 +142,27 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 - The conformance runner moves to the external test package `alsoasked_test` and drops its `cf` name prefix: it uses
   only exported names, and the test-only exports it needs (`SeamOptions`, `WebhookNowOptions`, `ClientBaseURL`,
   `ResolvedDefaults`, `SDKVersion`) live in `export_test.go`, which replaces `conformance_adapter_test.go`.
+- Every model body (`GetAccount`, `ListSearches`, `GetSearch`, the polls, the POST's search and a v1.1 webhook
+  body) is decoded by the typed wire structs of `wire.go` with one `json.Unmarshal` and mapped once to the public
+  models, where each body went through a generic `map[string]any` tree before. A tree costs about eight times the
+  body: on a 68 MB depth-3 body (230 terms, 134,320 results) `GetSearch` peaked at 555 MB and allocated 919 MB;
+  now 220 MB (3.2×) and 522 MB, in 0.5 s instead of 0.9 s. On a 300 MB body (1,000 terms, 584,000 results, the
+  README's "about 250 MB" figure) it peaked at 2,380 MB in 3.8 s; now 998 MB (3.3×) in 2.5 s. What is left is the
+  body, the wire tree and the models, all live at the end of the decoding; only a streaming decoder would go lower.
+  The tree decoders moved to `decode_reference_test.go` as the oracle of the differential test and kept
+  `parseJSON` for error bodies and for the v1 webhook normalisation, which is normalised on a tree and then decoded
+  as a search. `FuzzDecodeResponseBodies` and `FuzzDecodeWebhookBody` fuzz the typed decoders.
+- Doc comments: `PerformSearch`, `WithRequestTimeout` and `WithWaitTimeout` name every trigger of the async POST
+  (a ctx deadline, a request timeout or a wait timeout below about 100 seconds) and what it costs a one-term
+  search; `IterateSearches` gives its blocking time; `WithBaseURL` says the environment is still read from the key's
+  prefix and checked against `WithEnvironment`; `WithMaxRetryWait` says "4.2 minutes".
+- `VerifyWebhookRequest` wraps a body-read failure as `alsoasked: read the webhook body: …` (`errors.Is` and
+  `errors.As` still reach the cause), and its doc comment says that any error that isn't a webhook error is that
+  read error.
+- `allDigits` is the one digit check (`onlyDigits` is gone), `wait` keeps one `firstGet` flag where `first` always
+  matched it, and `VerifyWebhook` and `VerifyWebhookRequest` each check the signing key once, before `verifyBytes`.
+- Every search path is built by one `searchPath`, which percent-encodes the ID, so `GetSearch`, `DeleteSearch`, the
+  DELETE's confirming GET and the polls no longer build it four ways.
 - The development history moved from `CHANGELOG.md` to this file. `CHANGELOG.md` now lists only the changes users of the SDK need to know about, starting with "Initial release".
 - The conformance submodule moves to 234d219, the commit the contract-v1.0.0 tag will name.
 - The conformance submodule moves to b29858b, whose names table lists the stub's names, so the names check reports
@@ -191,4 +227,14 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Fixed
 
+- An attempt that the context's deadline ends counts as timed out, as `transport.go`'s comment already said, so the
+  `Cause` of a `SearchOutcomeUnknownError` after a deadline is an `*APITimeoutError` ("The request timed out.") that
+  still matches `context.DeadlineExceeded`, as the contract's `ApiTimeoutError` row asks ("the deadline expired with
+  no response"); a cancel stays an `*APIConnectionError`.
+- A timestamp whose offset has more than 59 minutes (`+01:60`, `+01:99`) isn't RFC 3339 and decodes as missing,
+  where it was read as a longer offset.
+- `Account.Format` has a value receiver, so an `Account` value, a slice or struct holding one and `slog`'s text
+  handler print without the Email and Name too, not only a `*Account`. `LogValue` would close the JSON handler's
+  `json.Marshal` path as well, but the names check refuses an unlisted `Account.LogValue`, so it waits for a contract
+  change.
 - `SECURITY.md` writes the email address in angle brackets, as the Markdown lint asks.

@@ -248,7 +248,7 @@ func (l *retryLoop) confirmedDeleted(
 	}
 	confirmation, err := l.request(ctx, &requestSpec{
 		method:         http.MethodGet,
-		path:           "/search/" + spec.deleteSearchID,
+		path:           searchPath(spec.deleteSearchID),
 		requestTimeout: requestTimeout,
 		maxRetries:     spec.maxRetries,
 		maxRetryWait:   spec.maxRetryWait,

@@ -75,6 +75,12 @@ func copySearchInputs(terms []string, options *SearchOptions) SearchInputs {
 	return SearchInputs{Terms: append([]string(nil), terms...), Options: sent}
 }
 
+// searchPath returns the path of a search, with its ID percent-encoded: a
+// validated ID needs no encoding, and one the server sent is never trusted to.
+func searchPath(searchID string) string {
+	return "/search/" + url.PathEscape(searchID)
+}
+
 // validateSearchID checks a search ID before it reaches the URL path.
 func validateSearchID(searchID string) error {
 	if searchID == "" {
@@ -153,13 +159,11 @@ func waitLimit(opts []WaitOption) (waitSettings, error) {
 // an UnexpectedResponseError. resendKey names the key a POST must be resent
 // with.
 func decodeBody[T any](
-	errs *requestErrors, out *outcome, resendKey string, decode func(any, *ResponseMeta) (*T, error),
+	errs *requestErrors, out *outcome, resendKey string, decode func([]byte, *ResponseMeta) (*T, error),
 ) (*T, error) {
 	if out.reply.undecodedEncoding() == "" {
-		if wire, err := parseJSON(out.reply.body); err == nil {
-			if value, decodeErr := decode(wire, out.meta); decodeErr == nil {
-				return value, nil
-			}
+		if value, err := decode(out.reply.body, out.meta); err == nil {
+			return value, nil
 		}
 	}
 	return nil, errs.unexpected(out.reply, out.exchange, resendKey, nil)
@@ -173,7 +177,7 @@ func (c *Client) startedSearch(out *outcome, state *searchState, wait bool) (*Se
 	if state.ambiguous {
 		resendKey = state.idempotencyKey
 	}
-	search, err := decodeBody(c.errs, out, resendKey, decodeSearch)
+	search, err := decodeBody(c.errs, out, resendKey, readSearch)
 	if err != nil {
 		return nil, false, err
 	}
@@ -190,7 +194,7 @@ func (c *Client) startedSearch(out *outcome, state *searchState, wait bool) (*Se
 // polledSearch reads a poll's response and updates the search state. It
 // returns the complete search, or nil while the search is still running.
 func (c *Client) polledSearch(out *outcome, state *searchState) (*Search, error) {
-	search, err := decodeBody(c.errs, out, "", decodeSearch)
+	search, err := decodeBody(c.errs, out, "", readSearch)
 	if err != nil {
 		return nil, err
 	}
@@ -222,26 +226,20 @@ func (c *Client) wait(
 	ctx context.Context, searchID string, state *searchState, waitBound *bound, pollFirstAtOnce bool,
 ) (*Search, error) {
 	pollIndex := 0
-	first := pollFirstAtOnce
 	// The first GET of WaitForSearch isn't capped by the wait timeout, so a zero wait timeout still reads one search.
 	firstGet := pollFirstAtOnce
 	for {
-		gap := time.Duration(0)
-		if first {
-			first = false
-		} else {
-			gap = pollInterval
+		if !firstGet {
+			gap := pollInterval
 			if pollIndex < len(pollGaps) {
 				gap = pollGaps[pollIndex]
 			}
 			pollIndex++
-		}
-		if !firstGet {
 			if err := c.pollGap(ctx, searchID, state, waitBound, gap); err != nil {
 				return nil, err
 			}
 		}
-		spec := c.newSpec(ctx, http.MethodGet, "/search/"+url.PathEscape(searchID))
+		spec := c.newSpec(ctx, http.MethodGet, searchPath(searchID))
 		spec.search = &searchCall{state: state, poll: true}
 		spec.idempotencyKey = state.idempotencyKey
 		spec.waitBound = waitBound

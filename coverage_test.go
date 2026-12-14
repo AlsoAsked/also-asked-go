@@ -75,8 +75,12 @@ func TestWebhookRequestReturnsABodyReadError(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("the connection broke")
 	req := &http.Request{Header: http.Header{}, ContentLength: -1, Body: io.NopCloser(brokenReader{err: boom})}
-	if _, err := VerifyWebhookRequest(req, fuzzKey); !errors.Is(err, boom) {
-		t.Errorf("err = %v, want the read error", err)
+	_, err := VerifyWebhookRequest(req, fuzzKey)
+	if !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), "alsoasked: read the webhook body: ") {
+		t.Errorf("err = %v, want the wrapped read error", err)
+	}
+	if _, ok := errors.AsType[*WebhookVerificationError](err); ok {
+		t.Error("a read error is not a verification error")
 	}
 }
 
@@ -99,11 +103,11 @@ func TestWebhookBodiesOfTheWrongShapeAreMalformed(t *testing.T) {
 		"a query that isn't an object":       `{"id":"a","queries":["x"]}`,
 		"an event without a search ID":       `{"event_id":"e"}`,
 	} {
-		if _, err := decodeWebhook([]byte(body)); err == nil {
+		if _, err := readWebhook([]byte(body)); err == nil {
 			t.Errorf("%s: decoded", name)
 		}
 	}
-	event, err := decodeWebhook([]byte(`{"id":"a","status":"running","queries":[]}`))
+	event, err := readWebhook([]byte(`{"id":"a","status":"running","queries":[]}`))
 	if err != nil || len(event.Search.Queries) != 0 || event.Search.IsComplete() {
 		t.Errorf("an unfinished v1 body: %+v, %v", event, err)
 	}

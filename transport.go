@@ -48,8 +48,8 @@ type sent struct {
 	reply *reply
 	// err is why a none or partial attempt failed.
 	err error
-	// timedOut is whether the attempt's own timer, or the context's deadline,
-	// ended it.
+	// timedOut is whether one of the SDK's own time limits (the time to headers
+	// or the body inactivity limit) or the context's deadline ended the attempt.
 	timedOut bool
 	sentAt   time.Time
 	// timeout is the attempt's time-to-headers limit.
@@ -80,12 +80,12 @@ func (t *transport) attempt(ctx context.Context, ex *exchange) *sent {
 	resp, err := t.send(attemptCtx, ex, body)
 	headerTimer.Stop()
 	if err != nil {
-		return t.failed(attemptCtx, err, nil, facts)
+		return t.failed(attemptCtx, ex, err, nil, facts)
 	}
 	defer resp.Body.Close()
 	data, err := t.readBody(attemptCtx, cancel, ex, resp.Body)
 	if err != nil {
-		return t.failed(attemptCtx, err, resp, facts)
+		return t.failed(attemptCtx, ex, err, resp, facts)
 	}
 	facts.kind = sentWhole
 	facts.reply = &reply{status: resp.StatusCode, header: resp.Header, body: data, arrivedAt: t.cfg.seams.now()}
@@ -178,10 +178,17 @@ func (t *transport) readBody(
 	}
 }
 
-// failed describes an attempt that got no whole response.
-func (t *transport) failed(attemptCtx context.Context, err error, resp *http.Response, facts sent) *sent {
+// failed describes an attempt that got no whole response. An attempt that one
+// of the SDK's own time limits or the context's deadline ended is a timeout, as
+// the contract says of ApiTimeoutError; a cancel is not.
+func (t *transport) failed(attemptCtx context.Context, ex *exchange, err error, resp *http.Response, facts sent) *sent {
 	var timeout *timeoutError
-	if cause := context.Cause(attemptCtx); errors.As(cause, &timeout) {
+	cause := context.Cause(attemptCtx)
+	switch {
+	case errors.Is(cause, context.DeadlineExceeded) || ex.spec.ctxBound.expired():
+		facts.timedOut = true
+		err = context.DeadlineExceeded
+	case errors.As(cause, &timeout):
 		facts.timedOut = true
 		err = timeout
 	}

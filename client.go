@@ -171,7 +171,7 @@ func (c *Client) GetAccount(ctx context.Context, opts ...RequestOption) (*Accoun
 	if err != nil {
 		return nil, err
 	}
-	return decodeBody(c.errs, out, "", decodeAccount)
+	return decodeBody(c.errs, out, "", readAccount)
 }
 
 // ListSearches returns one page of the search history, newest first (GET
@@ -203,7 +203,7 @@ func (c *Client) ListSearches(ctx context.Context, page, count int, opts ...Requ
 	if err != nil {
 		return nil, err
 	}
-	return decodeBody(c.errs, out, "", decodePage)
+	return decodeBody(c.errs, out, "", readPage)
 }
 
 // IterateSearches yields every search in the search history, newest first,
@@ -215,6 +215,9 @@ func (c *Client) ListSearches(ctx context.Context, page, count int, opts ...Requ
 // iterator yields an [*APIError] matching [ErrRateLimit] whose Page is the page
 // to resume from, and stops. Items carry no Meta: to pace a large walk, use
 // [Client.ListSearches].
+//
+// Worst case under the defaults: about 2.5 minutes to each page's last response
+// headers, and no total bound; bound the walk with ctx.
 func (c *Client) IterateSearches(
 	ctx context.Context, page, count int, opts ...RequestOption,
 ) iter.Seq2[*SearchSummary, error] {
@@ -282,11 +285,11 @@ func (c *Client) GetSearch(ctx context.Context, searchID string, opts ...Request
 	if err := validateSearchID(searchID); err != nil {
 		return nil, err
 	}
-	out, err := c.loop.request(ctx, c.newSpec(ctx, http.MethodGet, "/search/"+searchID))
+	out, err := c.loop.request(ctx, c.newSpec(ctx, http.MethodGet, searchPath(searchID)))
 	if err != nil {
 		return nil, err
 	}
-	return decodeBody(c.errs, out, "", decodeSearch)
+	return decodeBody(c.errs, out, "", readSearch)
 }
 
 // DeleteSearch deletes a search from the search history (DELETE /search/{id})
@@ -302,7 +305,7 @@ func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...Requ
 	if err := validateSearchID(searchID); err != nil {
 		return nil, err
 	}
-	spec := c.newSpec(ctx, http.MethodDelete, "/search/"+searchID)
+	spec := c.newSpec(ctx, http.MethodDelete, searchPath(searchID))
 	spec.deleteSearchID = searchID
 	out, err := c.loop.request(ctx, spec)
 	if err != nil {
@@ -320,9 +323,9 @@ func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...Requ
 // unlike the API's operation of the same name: typically 15 to 30 seconds, and
 // up to 20 minutes ([WithWaitTimeout]). In a web request, use
 // [Client.StartSearch] and a webhook instead. One term is sent synchronously;
-// two or more, or a ctx deadline below about 100 seconds, are sent with async
-// and polled. It returns the complete search, which can hold failed queries, or
-// an error.
+// two or more, or a ctx deadline, [WithRequestTimeout] or [WithWaitTimeout]
+// below about 100 seconds, are sent with async and polled. It returns the
+// complete search, which can hold failed queries, or an error.
 //
 // terms is a non-empty ordered list; the SDK never trims, deduplicates or
 // rewrites terms. Identical terms are sent as given, and the server refuses

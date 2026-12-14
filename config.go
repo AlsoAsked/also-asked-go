@@ -233,16 +233,7 @@ func isDecimalOctet(s string) bool {
 		return false
 	}
 	n, err := strconv.Atoi(s)
-	return err == nil && onlyDigits(s) && n <= 255
-}
-
-func onlyDigits(s string) bool {
-	for i := range len(s) {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return s != ""
+	return err == nil && allDigits(s) && n <= 255
 }
 
 func hasEdgeSpace(s string) bool {
@@ -301,7 +292,7 @@ func checkHost(parts rawURL) error {
 		return nil
 	}
 	port, err := strconv.Atoi(parts.port)
-	if err != nil || !onlyDigits(parts.port) || port < 1 || port > maxPort {
+	if err != nil || !allDigits(parts.port) || port < 1 || port > maxPort {
 		return configurationError("The base URL port must be from 1 to 65535.")
 	}
 	return nil
