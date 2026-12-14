@@ -281,6 +281,11 @@ default:
 A `*alsoasked.SearchOutcomeUnknownError` matches no sentinel and isn't an `*APIError`: the last response's error is
 its `Cause` field, so a retry loop built on the sentinels never resends the search without its key.
 
+An error from `PerformSearch` that has a `SearchID` is the failed poll's own error, so a typed 500 still matches
+`ErrServer`, but the search was created and charged: its `Retryable` is false and its message says to call
+`WaitForSearch` with that `SearchID`. A retry loop must check `Retryable` or `SearchID`, never only
+`errors.Is(err, alsoasked.ErrServer)`.
+
 | Error | When |
 |---|---|
 | `*APIError` | The API answered with an error; `StatusCode` has the HTTP status. Its sentinels include `ErrAuthentication`, `ErrInsufficientPlan`, `ErrInsufficientCredits`, `ErrValidation`, `ErrNotFound`, `ErrRateLimit` and `ErrServer`. |

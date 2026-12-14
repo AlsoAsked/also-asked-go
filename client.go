@@ -343,10 +343,11 @@ func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...Requ
 // rather than performing the search again. The same goes for any other error
 // that carries a SearchID, such as a poll's 500 or a lost connection: the POST
 // created and charged the search, so these errors have Retryable false
-// whatever their type (they still match [ErrServer] for a typed 500), and
-// their message says to call [Client.WaitForSearch] with that SearchID; the
-// error's IdempotencyKey is the key the search was sent with. A poll's 429 is
-// waited out, so a time limit that cuts the wait is a
+// whatever their type (they still match [ErrServer] for a typed 500, so a
+// retry loop must check Retryable or SearchID, never only [errors.Is] with
+// ErrServer), and their message says to call [Client.WaitForSearch] with that
+// SearchID; the error's IdempotencyKey is the key the search was sent with. A
+// poll's 429 is waited out, so a time limit that cuts the wait is a
 // [*SearchWaitTimeoutError].
 func (c *Client) PerformSearch(
 	ctx context.Context, terms []string, options *SearchOptions, opts ...WaitOption,

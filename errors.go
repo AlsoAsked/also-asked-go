@@ -47,7 +47,8 @@ var (
 	// exception is an error from [Client.PerformSearch] whose SearchID is set:
 	// the search exists and was charged, so it still matches ErrServer, but its
 	// Retryable is false, and you call [Client.WaitForSearch] with that SearchID
-	// instead of performing the search again.
+	// instead of performing the search again. A retry loop must check Retryable
+	// or SearchID, never only [errors.Is] with ErrServer.
 	ErrServer = errors.New("alsoasked: server error")
 )
 
