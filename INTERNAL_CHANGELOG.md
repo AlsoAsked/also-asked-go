@@ -153,6 +153,14 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   `pollbackoff_test.go` checks the waits (0.5, 1 and 2 s with `maxRetries` 0), the `Retry-After` case, the 5xx after
   a run, the run starting again at the next poll, and a `GetAccount`'s 429s as before; the new scenario passes in the
   in-process, wire and socket passes.
+- The conformance submodule moves from contract-v1.5.0 to the contract-v1.6.0 tag, a minor with four corrections from
+  the review of this SDK: an error `PerformSearch` raises once the search ID is known is never retryable and says the
+  search was created (`suffix.searchKnown`); `*SearchWaitTimeoutError` wraps the context error
+  (`member.SearchWaitTimeoutError.unwrap`); a call that sent nothing ends with `suffix.notSent` (`attempts` 0); and
+  a base URL with an empty port is refused. It adds `requests/base-url-refused#empty-port` and
+  `#empty-port-http-loopback`, `lifecycle/deadline-passed-before-first-attempt` and
+  `lifecycle/perform-search-poll-error-is-not-retryable`. The scenarios of the three corrections that aren't made
+  yet fail from this pin until their commits follow.
 - The `nofixtures` task requires `--- FAIL: TestConformanceFixturesArePresent` in the output of the `CI=true` run, so
   a copy that doesn't build, or a run that selects no test, no longer passes as the expected failure.
 - `export_test.go` has one webhook-clock export, `WithWebhookNowForTesting(func() time.Time)`, which both
