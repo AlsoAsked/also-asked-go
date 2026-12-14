@@ -43,7 +43,10 @@ var (
 	// its body; [APIError.RetryAfter] says how long to wait.
 	ErrRateLimit = errors.New("alsoasked: rate limit exceeded")
 	// ErrServer matches an internal_server 500: the request created no charged
-	// search, or its incomplete terms were set to error and refunded.
+	// search, or its incomplete terms were set to error and refunded. The
+	// exception is an error from [Client.PerformSearch] whose SearchID is set:
+	// the search exists and was charged, so don't send the call again, call
+	// [Client.WaitForSearch] with that SearchID.
 	ErrServer = errors.New("alsoasked: server error")
 )
 
@@ -117,7 +120,11 @@ type APIError struct {
 	// points.
 	BodyExcerpt string
 	// Retryable is true when sending this exact call again is safe: a 429, a typed
-	// 500 and other 5xx except 525 and 526.
+	// 500 and other 5xx except 525 and 526. It is judged from the response alone:
+	// an error from [Client.PerformSearch] with SearchID set comes after the
+	// search was created and charged, even when Retryable is true, so resend
+	// nothing and call [Client.WaitForSearch] with SearchID (IdempotencyKey is
+	// the key the search was sent with).
 	Retryable bool
 
 	message string

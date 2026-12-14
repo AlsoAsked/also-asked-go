@@ -255,6 +255,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 - The README's Configuration section no longer holds the blocking times or the proxy and certificate notes, which the
   contract keeps on the docs page, and says the 130-second request timeout is for a one-term `PerformSearch`. The quick
   start writes `alsoasked.LanguageEn` and `alsoasked.RegionGB`, as the options table asks; its output is unchanged.
+- The docs of `ErrServer`, `APIError.Retryable`, `PerformSearch` and `WaitForSearch` say that an error from
+  `PerformSearch` that carries a `SearchID` comes after the POST created and charged the search, even when
+  `Retryable` is true or it matches `ErrServer` (a poll's 429 or typed 500, the contract's
+  `lifecycle/poll-three-typed-500`): send nothing again and call `WaitForSearch` with that `SearchID`. The behaviour
+  is unchanged: `Retryable` is still set from the response alone, as the scenario expects.
 
 ### Fixed
 

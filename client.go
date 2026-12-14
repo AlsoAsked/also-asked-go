@@ -338,7 +338,11 @@ func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...Requ
 // in the same order, the same options and SearchOptions.IdempotencyKey set to
 // the error's IdempotencyKey, before its RetryBefore. A wait that runs out is a
 // [*SearchWaitTimeoutError]; call [Client.WaitForSearch] with its SearchID
-// rather than performing the search again.
+// rather than performing the search again. The same goes for any other error
+// that carries a SearchID, such as a poll's 429 or 500, even when Retryable is
+// true or it matches [ErrServer]: the POST created and charged the search, so
+// send nothing again and call [Client.WaitForSearch] with that SearchID (the
+// error's IdempotencyKey is the key it was sent with).
 func (c *Client) PerformSearch(
 	ctx context.Context, terms []string, options *SearchOptions, opts ...WaitOption,
 ) (*Search, error) {
@@ -470,7 +474,8 @@ func (*Client) asyncDecider(waitBound, ctxBound *bound) func(time.Duration) bool
 // deleted search is a [*SearchDeletedError], a missing one an [*APIError]
 // matching [ErrNotFound], and a wait that runs out a [*SearchWaitTimeoutError]
 // with the last search seen. The first GET is always sent and read, even with a
-// [WithWaitTimeout] of 0.
+// [WithWaitTimeout] of 0. It is the call to make after a [Client.PerformSearch]
+// error that carries a SearchID: the search exists, so don't perform it again.
 func (c *Client) WaitForSearch(ctx context.Context, searchID string, opts ...WaitOption) (*Search, error) {
 	if err := c.ensureOpen(); err != nil {
 		return nil, err
