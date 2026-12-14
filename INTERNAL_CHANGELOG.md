@@ -130,6 +130,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- The `nofixtures` task requires `--- FAIL: TestConformanceFixturesArePresent` in the output of the `CI=true` run, so
+  a copy that doesn't build, or a run that selects no test, no longer passes as the expected failure.
 - `export_test.go` has one webhook-clock export, `WithWebhookNowForTesting(func() time.Time)`, which both
   `webhooks_test.go` and the conformance runner use (the runner had its own `WebhookNowOptions`); AGENTS.md lists
   every export of the file, and two doc comments in `conformance_httptest_test.go` that the rename had broken across
