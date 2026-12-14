@@ -348,7 +348,7 @@ func (e *requestErrors) deadline(ex *exchange, r *reply, byCtx bool) error {
 		if state != nil {
 			last = state.lastSearch
 		}
-		return e.waitTimeoutError(known, spec.idempotencyKey, last, identity, meta, retryAfter)
+		return e.waitTimeoutError(known, spec.idempotencyKey, last, identity, meta, retryAfter, ctxErrOf(byCtx))
 	}
 	if pending := ex.ambiguousPost(); pending != nil {
 		return e.outcomeUnknown(ex, pending, r, e.lastAttemptError(ex), ctxErrOf(byCtx), nil)
@@ -466,9 +466,12 @@ func (e *requestErrors) outcomeUnknown(
 	}
 }
 
-// waitTimeoutError builds the error of a wait that outlived its bound.
+// waitTimeoutError builds the error of a wait that outlived its bound. ctxErr
+// is the context's error when the caller's context ended the wait, and nil
+// when the wait timeout did.
 func (e *requestErrors) waitTimeoutError(
 	searchID, key string, last *Search, identity *requestIdentity, meta *ResponseMeta, retryAfter *time.Duration,
+	ctxErr error,
 ) *SearchWaitTimeoutError {
 	suffix := ""
 	var requestIDs []string
@@ -487,6 +490,7 @@ func (e *requestErrors) waitTimeoutError(
 		RateLimit:      f.rateLimit,
 		Credits:        f.credits,
 		message:        waitTimeoutMessage(searchID, suffix),
+		ctxErr:         ctxErr,
 	}
 }
 

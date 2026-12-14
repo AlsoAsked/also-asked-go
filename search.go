@@ -213,10 +213,11 @@ func (c *Client) polledSearch(out *outcome, state *searchState) (*Search, error)
 	return search, nil
 }
 
-// waitTimedOut builds the error of a wait that outlived its bound.
-func (c *Client) waitTimedOut(state *searchState, searchID string) error {
+// waitTimedOut builds the error of a wait that outlived its bound; byCtx says
+// the caller's context ended it, not the wait timeout.
+func (c *Client) waitTimedOut(state *searchState, searchID string, byCtx bool) error {
 	return c.errs.waitTimeoutError(
-		searchID, state.idempotencyKey, state.lastSearch, state.lastIdentity, state.lastMeta, nil,
+		searchID, state.idempotencyKey, state.lastSearch, state.lastIdentity, state.lastMeta, nil, ctxErrOf(byCtx),
 	)
 }
 
@@ -266,11 +267,11 @@ func (c *Client) pollGap(
 	case endCancel:
 		return ctx.Err() //nolint:wrapcheck // The caller's own cancellation.
 	case endDeadline:
-		return c.waitTimedOut(state, searchID)
+		return c.waitTimedOut(state, searchID, true)
 	case endNone:
 	}
 	if waitBound.expired() {
-		return c.waitTimedOut(state, searchID)
+		return c.waitTimedOut(state, searchID, false)
 	}
 	sleep, cut := boundedDelay(gap, waitBound, ctxBound)
 	if err := c.cfg.seams.sleep(ctx, sleep); err != nil {
@@ -284,7 +285,7 @@ func (c *Client) pollGap(
 		}
 	}
 	if cut {
-		return c.waitTimedOut(state, searchID)
+		return c.waitTimedOut(state, searchID, c.loop.ctxEnd(ctx) == endDeadline)
 	}
 	return nil
 }

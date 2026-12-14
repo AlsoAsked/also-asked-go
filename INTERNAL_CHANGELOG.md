@@ -314,6 +314,13 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   `ErrServer`, `APIError.Retryable`, `APIConnectionError.Retryable` and `PerformSearch`, which said these errors are
   retryable and to check `SearchID`, say it now. `searchknown_test.go` covers typed 500s, untyped 502s, resets, a
   typed 404 and a 200 that isn't JSON, the same polls under `WaitForSearch`, and a failed POST.
+- `*SearchWaitTimeoutError` has `Unwrap`, which returns `context.DeadlineExceeded` (or `context.Canceled`) when the
+  caller's context ended the wait and nil when `WithWaitTimeout` did, so `errors.Is(err, context.DeadlineExceeded)`
+  holds for a context deadline that ends a `PerformSearch` or `WaitForSearch` wait, as `call.deadline` says
+  (contract-v1.6.0, the Go-only names row `member.SearchWaitTimeoutError.unwrap`; `mise run names` accepts it). The
+  error keeps the context's error in an unexported `ctxErr`, given by `deadline` and by the poll gap
+  (`waitTimedOut(…, byCtx)`); a cancel still returns the bare `ctx.Err()`. `waittimeout_test.go` covers a deadline in
+  `WaitForSearch` and in `PerformSearch` and a wait timeout.
 
 ### Fixed
 

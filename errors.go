@@ -390,7 +390,9 @@ func (e *SearchOutcomeUnknownError) Unwrap() error {
 
 // SearchWaitTimeoutError means [WithWaitTimeout] or ctx's deadline passed while
 // the search was still running. The search is still running: call
-// [Client.WaitForSearch] with SearchID, and don't perform it again.
+// [Client.WaitForSearch] with SearchID, and don't perform it again. Unwrap
+// returns [context.DeadlineExceeded] when ctx's deadline ended the wait, so
+// [errors.Is] sees it, and nil when [WithWaitTimeout] did.
 type SearchWaitTimeoutError struct {
 	// SearchID is the search that is still running.
 	SearchID string
@@ -411,6 +413,7 @@ type SearchWaitTimeoutError struct {
 	// Retryable is always false: wait for the search instead.
 	Retryable bool
 
+	ctxErr  error
 	message string
 }
 
@@ -418,6 +421,13 @@ type SearchWaitTimeoutError struct {
 // ID.
 func (e *SearchWaitTimeoutError) Error() string {
 	return e.message
+}
+
+// Unwrap returns [context.DeadlineExceeded] or [context.Canceled] when the
+// caller's context ended the wait, so [errors.Is] sees it, and nil when
+// [WithWaitTimeout] did.
+func (e *SearchWaitTimeoutError) Unwrap() error {
+	return e.ctxErr
 }
 
 // SearchDeletedError means the wait calls saw the search deleted.
