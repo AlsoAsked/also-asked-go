@@ -75,8 +75,12 @@ func TestWebhookRequestReturnsABodyReadError(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("the connection broke")
 	req := &http.Request{Header: http.Header{}, ContentLength: -1, Body: io.NopCloser(brokenReader{err: boom})}
-	if _, err := VerifyWebhookRequest(req, fuzzKey); !errors.Is(err, boom) {
-		t.Errorf("err = %v, want the read error", err)
+	_, err := VerifyWebhookRequest(req, fuzzKey)
+	if !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), "alsoasked: read the webhook body: ") {
+		t.Errorf("err = %v, want the wrapped read error", err)
+	}
+	if _, ok := errors.AsType[*WebhookVerificationError](err); ok {
+		t.Error("a read error is not a verification error")
 	}
 }
 

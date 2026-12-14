@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha512"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -54,7 +55,10 @@ func VerifyWebhook(
 // GiB by default) and verifies it with r's headers, as [VerifyWebhook] does.
 // Past the cap it stops reading and returns a [*WebhookBodyTooLargeError],
 // before any header check; answer it with 413. It takes the body as received,
-// so no middleware may have read or decoded it.
+// so no middleware may have read or decoded it. Any other error that isn't
+// one of the webhook errors is the body's read error, wrapped (a client that
+// disconnected, or an [*http.MaxBytesError] from your own middleware); answer
+// it with 500.
 func VerifyWebhookRequest(r *http.Request, signingKey string, opts ...WebhookOption) (*WebhookEvent, error) {
 	settings := applyWebhookOptions(opts)
 	if err := validateSigningKey(signingKey); err != nil {
@@ -109,7 +113,7 @@ func readCapped(r *http.Request, limit int64) ([]byte, error) {
 	}
 	body, err := io.ReadAll(reader)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // The caller's own body failed to read.
+		return nil, fmt.Errorf("alsoasked: read the webhook body: %w", err)
 	}
 	if int64(len(body)) > limit {
 		return nil, tooLarge

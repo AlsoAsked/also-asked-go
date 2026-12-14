@@ -93,6 +93,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- `VerifyWebhookRequest` wraps a body-read failure as `alsoasked: read the webhook body: …` (`errors.Is` and
+  `errors.As` still reach the cause), and its doc comment says that any error that isn't a webhook error is that
+  read error.
 - `allDigits` is the one digit check (`onlyDigits` is gone), `wait` keeps one `firstGet` flag where `first` always
   matched it, and `VerifyWebhook` and `VerifyWebhookRequest` each check the signing key once, before `verifyBytes`.
 - Every search path is built by one `searchPath`, which percent-encodes the ID, so `GetSearch`, `DeleteSearch`, the
