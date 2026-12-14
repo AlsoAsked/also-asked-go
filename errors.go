@@ -303,7 +303,9 @@ func (e *APIConnectionError) Unwrap() error {
 // APITimeoutError is an [APIConnectionError] whose cause is a time limit:
 // [WithRequestTimeout], the body inactivity limit or ctx's deadline expired
 // with no response. [errors.As] matches it as *APITimeoutError and, through
-// Unwrap, as *APIConnectionError.
+// Unwrap, as *APIConnectionError. A call whose ctx deadline had already passed
+// before its first attempt sends nothing and returns it with Attempts 0, and
+// a message that says no request was sent.
 type APITimeoutError struct {
 	// APIConnectionError holds the fields the two errors share.
 	APIConnectionError

@@ -321,6 +321,13 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   error keeps the context's error in an unexported `ctxErr`, given by `deadline` and by the poll gap
   (`waitTimedOut(…, byCtx)`); a cancel still returns the bare `ctx.Err()`. `waittimeout_test.go` covers a deadline in
   `WaitForSearch` and in `PerformSearch` and a wait timeout.
+- A call whose context deadline had already passed before its first attempt sends nothing and returns an
+  `*APITimeoutError` with `Attempts` 0, `Retryable` true and, instead of "No response; last attempt sent at …", the
+  sentence "No request was sent: the call's time limit had passed, {method} {path}." (`suffix.notSent`,
+  `lifecycle/deadline-passed-before-first-attempt`); `requestErrors.deadline` picks it when `attemptNumber` is 0. A
+  context that was cancelled before the call still returns its own `context.Canceled`, with no request and no
+  message to say an attempt was sent. `notsent_test.go` covers `GetAccount`, `PerformSearch` and `StartSearch` with an
+  expired deadline and a cancelled context.
 
 ### Fixed
 

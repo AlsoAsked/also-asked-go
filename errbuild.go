@@ -361,6 +361,10 @@ func (e *requestErrors) deadline(ex *exchange, r *reply, byCtx bool) error {
 		cause = context.DeadlineExceeded
 	}
 	f := fieldsOf(meta, retryAfter, ex.requestIDs)
+	suffix := requestSuffix(ex.identity(), e.now())
+	if ex.attemptNumber == 0 {
+		suffix = notSentSuffix(ex.identity())
+	}
 	return &APITimeoutError{APIConnectionError: APIConnectionError{
 		RequestID:      f.requestID,
 		RayID:          f.rayID,
@@ -374,7 +378,7 @@ func (e *requestErrors) deadline(ex *exchange, r *reply, byCtx bool) error {
 		SearchID:       ex.searchID(),
 		Retryable:      true,
 		cause:          cause,
-		message:        deadlineMessage(requestSuffix(ex.identity(), e.now())),
+		message:        deadlineMessage(suffix),
 	}}
 }
 
