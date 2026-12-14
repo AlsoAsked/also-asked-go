@@ -2,7 +2,12 @@ package alsoasked
 
 import (
 	"context"
+	"errors"
 	"iter"
+	"net/http"
+	"strconv"
+	"sync/atomic"
+	"time"
 )
 
 // Client is an AlsoAsked API client. Create one with [NewClient] or
@@ -13,7 +18,15 @@ import (
 // a search the server already has, and a generated idempotency key is lost
 // unless you read it from the error or passed your own.
 type Client struct {
-	_ [0]func() // Not comparable; the configuration comes with the first real body.
+	_ [0]func() // Not comparable.
+
+	// cfg is a pointer, so printing a client shows no configuration, the key included.
+	cfg      *config
+	http     *http.Client
+	ownsHTTP bool
+	errs     *requestErrors
+	loop     *retryLoop
+	closed   atomic.Bool
 }
 
 // NewClient returns a client for apiKey. The key's prefix picks the API:
@@ -28,7 +41,19 @@ type Client struct {
 // [WithUserAgentSuffix] that isn't printable ASCII. No error message contains
 // the key.
 func NewClient(apiKey string, opts ...ClientOption) (*Client, error) {
-	panic(notImplemented)
+	cfg, err := newConfig(apiKey, opts)
+	if err != nil {
+		return nil, err
+	}
+	client, owns := newHTTPClient(cfg.httpClient)
+	errs := &requestErrors{now: cfg.seams.now}
+	return &Client{
+		cfg:      cfg,
+		http:     client,
+		ownsHTTP: owns,
+		errs:     errs,
+		loop:     &retryLoop{transport: &transport{cfg: cfg, client: client}, errs: errs, seams: &cfg.seams},
+	}, nil
 }
 
 // NewClientFromEnv returns a client for the key in ALSOASKED_API_KEY. A
@@ -37,14 +62,53 @@ func NewClient(apiKey string, opts ...ClientOption) (*Client, error) {
 // Errors are those of [NewClient]. The key is never read from the environment
 // anywhere else.
 func NewClientFromEnv(opts ...ClientOption) (*Client, error) {
-	panic(notImplemented)
+	apiKey := environmentValue(apiKeyVariable)
+	if apiKey == "" {
+		return nil, configurationError("The environment variable " + apiKeyVariable +
+			" is not set. Create a key at https://alsoasked.com/developer/keys.")
+	}
+	var given settings
+	for _, opt := range opts {
+		if opt.apply != nil {
+			opt.apply(&given)
+		}
+	}
+	if !given.baseURLSet {
+		if baseURL := environmentValue(baseURLVariable); baseURL != "" {
+			opts = append([]ClientOption{WithBaseURL(baseURL)}, opts...)
+		}
+	}
+	return NewClient(apiKey, opts...)
+}
+
+// newHTTPClient returns the client the SDK sends with: a shallow copy of the
+// injected one with its own CheckRedirect and no Timeout, sharing its Transport
+// and Jar, or a client on a copy of the default transport. owns says that the
+// SDK created the connection pool.
+func newHTTPClient(injected *http.Client) (client *http.Client, owns bool) {
+	if injected != nil {
+		clone := *injected
+		clone.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		clone.Timeout = 0
+		return &clone, false
+	}
+	client = &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	//nolint:forbidigo // The SDK's own client starts from a copy of the default transport.
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		client.Transport = base.Clone()
+		return client, true
+	}
+	client.Transport = http.DefaultTransport //nolint:forbidigo // The default transport isn't an *http.Transport.
+	return client, false
 }
 
 // Environment returns the API the client talks to: the one the key's prefix
 // names, or the one [WithEnvironment] set. It is "" for a custom base URL when
 // neither says.
 func (c *Client) Environment() Environment {
-	panic(notImplemented)
+	return c.cfg.environment
 }
 
 // Close releases the idle connections of the HTTP client the SDK created. It
@@ -52,7 +116,46 @@ func (c *Client) Environment() Environment {
 // After Close, every call returns a [*ConfigurationError] that says the client
 // is closed, and sends nothing, with an injected client too.
 func (c *Client) Close() error {
-	panic(notImplemented)
+	c.closed.Store(true)
+	if c.ownsHTTP {
+		c.http.CloseIdleConnections()
+	}
+	return nil
+}
+
+// ensureOpen returns the closed client's error, so a call after Close sends
+// nothing.
+func (c *Client) ensureOpen() error {
+	if c.closed.Load() {
+		return configurationError("The client is closed; create a new client to send requests.")
+	}
+	return nil
+}
+
+// ctxBound returns the context's deadline as a bound on the clock seam, or nil.
+func (c *Client) ctxBound(ctx context.Context) *bound {
+	if deadline, ok := ctx.Deadline(); ok {
+		return newBoundAt(c.cfg.seams.now, deadline)
+	}
+	return nil
+}
+
+// newSpec returns a request with the client's limits for whatever the call
+// doesn't set.
+func (c *Client) newSpec(ctx context.Context, method, path string) *requestSpec {
+	timeout := requestTimeoutOther
+	if c.cfg.requestTimeout > 0 {
+		timeout = c.cfg.requestTimeout
+	}
+	return &requestSpec{
+		method:           method,
+		path:             path,
+		requestTimeout:   timeout,
+		timeoutIsDefault: c.cfg.requestTimeout == 0,
+		maxRetries:       c.cfg.maxRetries,
+		maxRetryWait:     c.cfg.maxRetryWait,
+		ctxBound:         c.ctxBound(ctx),
+	}
 }
 
 // GetAccount returns the account the API key belongs to (GET /account).
@@ -61,7 +164,14 @@ func (c *Client) Close() error {
 // (three attempts with backoff or 429 sleeps); reading the body adds time that
 // only the body inactivity limit bounds. Bound the call with ctx.
 func (c *Client) GetAccount(ctx context.Context, opts ...RequestOption) (*Account, error) {
-	panic(notImplemented)
+	if err := c.ensureOpen(); err != nil {
+		return nil, err
+	}
+	out, err := c.loop.request(ctx, c.newSpec(ctx, http.MethodGet, "/account"))
+	if err != nil {
+		return nil, err
+	}
+	return decodeBody(c.errs, out, "", decodeAccount)
 }
 
 // ListSearches returns one page of the search history, newest first (GET
@@ -73,7 +183,27 @@ func (c *Client) GetAccount(ctx context.Context, opts ...RequestOption) (*Accoun
 // Worst case under the defaults: about 2.5 minutes to the last response
 // headers. Bound the call with ctx.
 func (c *Client) ListSearches(ctx context.Context, page, count int, opts ...RequestOption) (*SearchPage, error) {
-	panic(notImplemented)
+	if err := c.ensureOpen(); err != nil {
+		return nil, err
+	}
+	spec := c.newSpec(ctx, http.MethodGet, "/search")
+	var query string
+	if page != 0 {
+		query = "?page=" + strconv.Itoa(page)
+	}
+	if count != 0 {
+		separator := "?"
+		if query != "" {
+			separator = "&"
+		}
+		query += separator + "count=" + strconv.Itoa(count)
+	}
+	spec.query = query
+	out, err := c.loop.request(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	return decodeBody(c.errs, out, "", decodePage)
 }
 
 // IterateSearches yields every search in the search history, newest first,
@@ -88,7 +218,53 @@ func (c *Client) ListSearches(ctx context.Context, page, count int, opts ...Requ
 func (c *Client) IterateSearches(
 	ctx context.Context, page, count int, opts ...RequestOption,
 ) iter.Seq2[*SearchSummary, error] {
-	panic(notImplemented)
+	if page == 0 {
+		page = 1
+	}
+	if count == 0 {
+		count = iterateSearchesCount
+	}
+	return func(yield func(*SearchSummary, error) bool) {
+		seen := make(map[string]struct{})
+		for current := page; ; current++ {
+			results, err := c.iteratePage(ctx, current, count, opts)
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if !yieldNew(results, seen, yield) || len(results) == 0 || len(results) < count {
+				return
+			}
+		}
+	}
+}
+
+// yieldNew yields the searches of a page that aren't in seen yet, and adds
+// them; it returns false once yield does.
+func yieldNew(results []SearchSummary, seen map[string]struct{}, yield func(*SearchSummary, error) bool) bool {
+	for i := range results {
+		if _, duplicate := seen[results[i].ID]; duplicate {
+			continue
+		}
+		seen[results[i].ID] = struct{}{}
+		if !yield(&results[i], nil) {
+			return false
+		}
+	}
+	return true
+}
+
+// iteratePage reads one page of IterateSearches. A 429 that ends the call
+// carries the page to resume from.
+func (c *Client) iteratePage(ctx context.Context, page, count int, opts []RequestOption) ([]SearchSummary, error) {
+	result, err := c.ListSearches(ctx, page, count, opts...)
+	if err != nil {
+		if apiErr, ok := errors.AsType[*APIError](err); ok && errors.Is(err, ErrRateLimit) {
+			apiErr.Page = page
+		}
+		return nil, err
+	}
+	return result.Results, nil
 }
 
 // GetSearch returns a search with its queries (GET /search/{id}). searchID must
@@ -100,7 +276,17 @@ func (c *Client) IterateSearches(
 // headers. A large search's body can take longer to read, which only ctx
 // bounds.
 func (c *Client) GetSearch(ctx context.Context, searchID string, opts ...RequestOption) (*Search, error) {
-	panic(notImplemented)
+	if err := c.ensureOpen(); err != nil {
+		return nil, err
+	}
+	if err := validateSearchID(searchID); err != nil {
+		return nil, err
+	}
+	out, err := c.loop.request(ctx, c.newSpec(ctx, http.MethodGet, "/search/"+searchID))
+	if err != nil {
+		return nil, err
+	}
+	return decodeBody(c.errs, out, "", decodeSearch)
 }
 
 // DeleteSearch deletes a search from the search history (DELETE /search/{id})
@@ -110,7 +296,19 @@ func (c *Client) GetSearch(ctx context.Context, searchID string, opts ...Request
 // Worst case under the defaults: about 2.5 minutes to the last response
 // headers. Bound the call with ctx.
 func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...RequestOption) (*ResponseMeta, error) {
-	panic(notImplemented)
+	if err := c.ensureOpen(); err != nil {
+		return nil, err
+	}
+	if err := validateSearchID(searchID); err != nil {
+		return nil, err
+	}
+	spec := c.newSpec(ctx, http.MethodDelete, "/search/"+searchID)
+	spec.deleteSearchID = searchID
+	out, err := c.loop.request(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	return out.meta, nil
 }
 
 // PerformSearch costs one credit per unique term without stored results at
@@ -141,7 +339,7 @@ func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...Requ
 func (c *Client) PerformSearch(
 	ctx context.Context, terms []string, options *SearchOptions, opts ...WaitOption,
 ) (*Search, error) {
-	panic(notImplemented)
+	return c.performOrStart(ctx, terms, options, true, opts)
 }
 
 // StartSearch costs one credit per unique term without stored results at depth
@@ -169,7 +367,98 @@ func (c *Client) PerformSearch(
 func (c *Client) StartSearch(
 	ctx context.Context, terms []string, options *SearchOptions, opts ...RequestOption,
 ) (*Search, error) {
-	panic(notImplemented)
+	return c.performOrStart(ctx, terms, options, false, nil)
+}
+
+// searchRequest is the validated input of PerformSearch and StartSearch.
+type searchRequest struct {
+	terms       []string
+	key         string
+	waitTimeout time.Duration
+}
+
+// validateSearch checks the inputs of a search call before anything is sent:
+// the terms, then the idempotency key (generated when the caller gave none),
+// the coordinates and, for a call that waits, the wait timeout.
+func (c *Client) validateSearch(
+	terms []string, options *SearchOptions, wait bool, waitOpts []WaitOption,
+) (searchRequest, error) {
+	values, err := validateTerms(terms)
+	if err != nil {
+		return searchRequest{}, err
+	}
+	key := options.IdempotencyKey
+	if key == "" {
+		key = c.cfg.seams.newKey()
+	}
+	if keyErr := validateIdempotencyKey(key); keyErr != nil {
+		return searchRequest{}, keyErr
+	}
+	if coordinatesErr := validateCoordinates(options.Coordinates); coordinatesErr != nil {
+		return searchRequest{}, coordinatesErr
+	}
+	request := searchRequest{terms: values, key: key}
+	if wait {
+		settings, waitErr := waitLimit(waitOpts)
+		if waitErr != nil {
+			return searchRequest{}, waitErr
+		}
+		request.waitTimeout = settings.timeoutOr(waitTimeoutDefault)
+	}
+	return request, nil
+}
+
+// performOrStart is PerformSearch with wait, StartSearch without.
+func (c *Client) performOrStart(
+	ctx context.Context, terms []string, options *SearchOptions, wait bool, waitOpts []WaitOption,
+) (*Search, error) {
+	if err := c.ensureOpen(); err != nil {
+		return nil, err
+	}
+	if options == nil {
+		options = &SearchOptions{}
+	}
+	request, err := c.validateSearch(terms, options, wait, waitOpts)
+	if err != nil {
+		return nil, err
+	}
+	values, key := request.terms, request.key
+	now := c.cfg.seams.now
+	state := startState(key, copySearchInputs(values, options), now(), !wait || len(values) > 1)
+	waitBound := newBound(now, request.waitTimeout)
+
+	spec := c.newSpec(ctx, http.MethodPost, "/search")
+	spec.body = searchBody(state.inputs)
+	spec.idempotencyKey = key
+	spec.search = &searchCall{state: state, asyncDecider: c.asyncDecider(waitBound, spec.ctxBound)}
+	if wait {
+		// StartSearch has no wait bound: maxRetries, maxRetryWait and its 409 budget bound it.
+		spec.waitBound = waitBound
+		if len(values) == 1 && c.cfg.requestTimeout == 0 {
+			spec.requestTimeout = requestTimeoutSyncPost
+		}
+	} else {
+		spec.search.conflictBound = newBound(now, startSearchConflictBudget)
+	}
+	out, err := c.loop.request(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	search, finished, err := c.startedSearch(out, state, wait)
+	if err != nil || finished {
+		return search, err
+	}
+	return c.wait(ctx, search.ID, state, waitBound, false)
+}
+
+// asyncDecider decides whether a POST asks for async: whenever a limit it can
+// read is below the server's synchronous wait plus a margin.
+func (*Client) asyncDecider(waitBound, ctxBound *bound) func(time.Duration) bool {
+	const threshold = serverSynchronousWait + asyncFirstMargin
+	return func(timeToHeaders time.Duration) bool {
+		return timeToHeaders < threshold || waitBound.remaining() < threshold ||
+			(ctxBound != nil && ctxBound.remaining() < threshold)
+	}
 }
 
 // WaitForSearch polls an existing search until it is complete (GET
@@ -180,7 +469,19 @@ func (c *Client) StartSearch(
 // with the last search seen. The first GET is always sent and read, even with a
 // [WithWaitTimeout] of 0.
 func (c *Client) WaitForSearch(ctx context.Context, searchID string, opts ...WaitOption) (*Search, error) {
-	panic(notImplemented)
+	if err := c.ensureOpen(); err != nil {
+		return nil, err
+	}
+	if err := validateSearchID(searchID); err != nil {
+		return nil, err
+	}
+	settings, err := waitLimit(opts)
+	if err != nil {
+		return nil, err
+	}
+	now := c.cfg.seams.now
+	state := resumeState(searchID, now())
+	return c.wait(ctx, searchID, state, newBound(now, settings.timeoutOr(waitTimeoutDefault)), true)
 }
 
 // NewIdempotencyKey returns a new random idempotency key (a UUID v4 from the
@@ -188,7 +489,7 @@ func (c *Client) WaitForSearch(ctx context.Context, searchID string, opts ...Wai
 // your own retry, a queue redelivery or a cron re-run can pass it again in
 // SearchOptions.IdempotencyKey.
 func (c *Client) NewIdempotencyKey() string {
-	panic(notImplemented)
+	return c.cfg.seams.newKey()
 }
 
 // SearchOptions are the optional inputs of [Client.PerformSearch] and

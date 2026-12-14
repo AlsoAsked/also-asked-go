@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -118,11 +119,13 @@ type APIError struct {
 	// Retryable is true when sending this exact call again is safe: a 429, a typed
 	// 500 and other 5xx except 525 and 526.
 	Retryable bool
+
+	message string
 }
 
 // Error returns the message: what happened, the request IDs, and what to do.
 func (e *APIError) Error() string {
-	panic(notImplemented)
+	return e.message
 }
 
 // Is reports whether target is the sentinel for the error's type, so
@@ -157,17 +160,20 @@ type ConfigurationError struct {
 	SearchID string
 	// Retryable is always false: fix the configuration.
 	Retryable bool
+
+	message string
 }
 
 // Error returns the message, which says what to fix.
 func (e *ConfigurationError) Error() string {
-	panic(notImplemented)
+	return e.message
 }
 
 // InvalidArgumentError is a call argument that failed a local check; nothing
 // was sent.
 type InvalidArgumentError struct {
-	// Argument is the name of the argument, such as terms, searchID or coordinates.
+	// Argument is the name of the argument, such as terms, searchID, Coordinates or
+	// IdempotencyKey.
 	Argument string
 	// RequestID is always "": no request was sent.
 	RequestID string
@@ -183,12 +189,14 @@ type InvalidArgumentError struct {
 	SearchID string
 	// Retryable is always false: fix the argument.
 	Retryable bool
+
+	message string
 }
 
 // Error returns the message, which names the argument and what is wrong with
 // it.
 func (e *InvalidArgumentError) Error() string {
-	panic(notImplemented)
+	return e.message
 }
 
 // UnexpectedResponseError is a 3xx (redirects are never followed), or a
@@ -228,12 +236,14 @@ type UnexpectedResponseError struct {
 	SearchID string
 	// Retryable is always false.
 	Retryable bool
+
+	message string
 }
 
 // Error returns the message, with the status, the Location of a redirect and
 // the request IDs.
 func (e *UnexpectedResponseError) Error() string {
-	panic(notImplemented)
+	return e.message
 }
 
 // APIConnectionError is no response after the retries (a connect failure, a
@@ -265,15 +275,16 @@ type APIConnectionError struct {
 	// Retryable is true: sending the same call again is safe.
 	Retryable bool
 
-	cause error
+	cause   error
+	message string
 }
 
 // Error returns the message, with the request IDs.
 func (e *APIConnectionError) Error() string {
-	panic(notImplemented)
+	return e.message
 }
 
-// Unwrap returns the HTTP stack's error, such as a *url.Error.
+// Unwrap returns the HTTP stack's error, such as a [*url.Error].
 func (e *APIConnectionError) Unwrap() error {
 	return e.cause
 }
@@ -289,7 +300,7 @@ type APITimeoutError struct {
 
 // Error returns the message, which names the time limit that expired.
 func (e *APITimeoutError) Error() string {
-	panic(notImplemented)
+	return e.message
 }
 
 // Unwrap returns the embedded [*APIConnectionError], whose Unwrap returns the
@@ -345,11 +356,13 @@ type SearchOutcomeUnknownError struct {
 
 	// ctxErr is ctx.Err() when the call ended by its context, else nil.
 	ctxErr error
+
+	message string
 }
 
 // Error returns the message, which gives the safe resend and RetryBefore.
 func (e *SearchOutcomeUnknownError) Error() string {
-	panic(notImplemented)
+	return e.message
 }
 
 // Unwrap returns [context.Canceled] or [context.DeadlineExceeded] when the call
@@ -386,12 +399,14 @@ type SearchWaitTimeoutError struct {
 	Credits *int64
 	// Retryable is always false: wait for the search instead.
 	Retryable bool
+
+	message string
 }
 
 // Error returns the message, which says to call WaitForSearch with the search
 // ID.
 func (e *SearchWaitTimeoutError) Error() string {
-	panic(notImplemented)
+	return e.message
 }
 
 // SearchDeletedError means the wait calls saw the search deleted.
@@ -412,11 +427,13 @@ type SearchDeletedError struct {
 	Credits *int64
 	// Retryable is always false.
 	Retryable bool
+
+	message string
 }
 
 // Error returns the message, which names the search.
 func (e *SearchDeletedError) Error() string {
-	panic(notImplemented)
+	return e.message
 }
 
 // WebhookVerificationError means a webhook delivery failed verification; answer
@@ -438,12 +455,16 @@ type WebhookVerificationError struct {
 	SearchID string
 	// Retryable is always false.
 	Retryable bool
+
+	// apiKeyHint is true for a signature mismatch whose signing key doesn't look
+	// like a webhook signing key.
+	apiKeyHint bool
 }
 
 // Error returns the message; for a signature mismatch it gives the usual cause,
 // a body that was parsed and serialised again.
 func (e *WebhookVerificationError) Error() string {
-	panic(notImplemented)
+	return webhookVerificationMessage(e.Reason, e.apiKeyHint)
 }
 
 // WebhookMalformedBodyError means an authentic webhook body is empty, not a
@@ -469,7 +490,7 @@ type WebhookMalformedBodyError struct {
 
 // Error returns the message, which says what is wrong with the body.
 func (e *WebhookMalformedBodyError) Error() string {
-	panic(notImplemented)
+	return "The webhook body is authentic but empty, not a JSON object or can't be decoded."
 }
 
 // WebhookBodyTooLargeError means [VerifyWebhookRequest] read more than its body
@@ -496,5 +517,6 @@ type WebhookBodyTooLargeError struct {
 
 // Error returns the message, which gives the cap and [WithMaxBodyBytes].
 func (e *WebhookBodyTooLargeError) Error() string {
-	panic(notImplemented)
+	return "The webhook body is larger than " + strconv.FormatInt(e.MaxBodyBytes, 10) +
+		" bytes. Raise the cap with WithMaxBodyBytes if the delivery is legitimate."
 }

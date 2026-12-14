@@ -8,7 +8,7 @@ import (
 // ClientOption configures a [Client]; pass them to [NewClient] or
 // [NewClientFromEnv].
 type ClientOption struct {
-	_ [0]func() // The option's setting comes with the first real body.
+	apply func(*settings)
 }
 
 // WithEnvironment asserts the API the key belongs to: [NewClient] returns a
@@ -16,7 +16,9 @@ type ClientOption struct {
 // pass [EnvironmentSandbox], so a live key fails locally. Default: none, the
 // environment is inferred from the key.
 func WithEnvironment(environment Environment) ClientOption {
-	panic(notImplemented)
+	return ClientOption{apply: func(s *settings) {
+		s.environment, s.environmentSet = environment, true
+	}}
 }
 
 // WithBaseURL sets the API's base URL: an https origin plus the version path,
@@ -31,7 +33,9 @@ func WithEnvironment(environment Environment) ClientOption {
 // or non-ASCII host, or a port outside 1 to 65535. The message never contains
 // the key or the userinfo.
 func WithBaseURL(baseURL string) ClientOption {
-	panic(notImplemented)
+	return ClientOption{apply: func(s *settings) {
+		s.baseURL, s.baseURLSet = baseURL, true
+	}}
 }
 
 // WithRequestTimeout sets the time limit of each attempt, measured to the
@@ -39,7 +43,9 @@ func WithBaseURL(baseURL string) ClientOption {
 // zero or below is a [*ConfigurationError] from [NewClient]. Default: 130
 // seconds for a synchronous POST /search, 30 seconds for everything else.
 func WithRequestTimeout(timeout time.Duration) ClientOption {
-	panic(notImplemented)
+	return ClientOption{apply: func(s *settings) {
+		s.requestTimeout, s.requestTimeoutSet = timeout, true
+	}}
 }
 
 // WithMaxRetries sets how many times a request is retried after no response, a
@@ -47,7 +53,9 @@ func WithRequestTimeout(timeout time.Duration) ClientOption {
 // [*ConfigurationError] from [NewClient]. idempotency_key_in_progress 409
 // retries don't count. Default: 2.
 func WithMaxRetries(maxRetries int) ClientOption {
-	panic(notImplemented)
+	return ClientOption{apply: func(s *settings) {
+		s.maxRetries, s.maxRetriesSet = maxRetries, true
+	}}
 }
 
 // WithMaxRetryWait sets the longest 429 Retry-After the SDK sleeps before a
@@ -58,7 +66,9 @@ func WithMaxRetries(maxRetries int) ClientOption {
 // Under the defaults a call blocks for at most about 2.5 minutes to its last
 // response headers (4.2 for a one-term PerformSearch's POST).
 func WithMaxRetryWait(wait time.Duration) ClientOption {
-	panic(notImplemented)
+	return ClientOption{apply: func(s *settings) {
+		s.maxRetryWait, s.maxRetryWaitSet = wait, true
+	}}
 }
 
 // WithHTTPClient sets the HTTP client used for the transport (TLS, proxy,
@@ -67,7 +77,9 @@ func WithMaxRetryWait(wait time.Duration) ClientOption {
 // Jar; the time limits come from [WithRequestTimeout]. Default: a client on a
 // copy of [http.DefaultTransport].
 func WithHTTPClient(client *http.Client) ClientOption {
-	panic(notImplemented)
+	return ClientOption{apply: func(s *settings) {
+		s.httpClient = client
+	}}
 }
 
 // WithUserAgentSuffix appends suffix, after a space, to the User-Agent
@@ -76,7 +88,9 @@ func WithHTTPClient(client *http.Client) ClientOption {
 // or corrupt the header, so [NewClient] returns a [*ConfigurationError].
 // Default: none.
 func WithUserAgentSuffix(suffix string) ClientOption {
-	panic(notImplemented)
+	return ClientOption{apply: func(s *settings) {
+		s.userAgentSuffix = suffix
+	}}
 }
 
 // RequestOption configures one call. No options exist yet; the type is there so
@@ -88,7 +102,21 @@ type RequestOption struct {
 // WaitOption configures the wait calls, [Client.PerformSearch] and
 // [Client.WaitForSearch]. No other method takes one.
 type WaitOption struct {
-	_ [0]func() // The option's setting comes with the first real body.
+	apply func(*waitSettings)
+}
+
+// waitSettings are what the wait options record.
+type waitSettings struct {
+	timeout    time.Duration
+	timeoutSet bool
+}
+
+// timeoutOr returns the wait timeout, or def when none was set.
+func (s waitSettings) timeoutOr(def time.Duration) time.Duration {
+	if s.timeoutSet {
+		return s.timeout
+	}
+	return def
 }
 
 // WithWaitTimeout sets the overall time limit of [Client.PerformSearch] and
@@ -104,12 +132,20 @@ type WaitOption struct {
 // [*SearchWaitTimeoutError] at once. A negative timeout is an
 // [*InvalidArgumentError] and nothing is sent. Default: 20 minutes.
 func WithWaitTimeout(timeout time.Duration) WaitOption {
-	panic(notImplemented)
+	return WaitOption{apply: func(s *waitSettings) {
+		s.timeout, s.timeoutSet = timeout, true
+	}}
 }
 
 // WebhookOption configures [VerifyWebhook] and [VerifyWebhookRequest].
 type WebhookOption struct {
-	_ [0]func() // The option's setting comes with the first real body.
+	apply func(*webhookSettings)
+}
+
+// webhookSettings are what the webhook options record.
+type webhookSettings struct {
+	maxBodyBytes    int64
+	maxBodyBytesSet bool
 }
 
 // WithMaxBodyBytes sets the body cap of [VerifyWebhookRequest]: past it the
@@ -117,5 +153,7 @@ type WebhookOption struct {
 // [VerifyWebhook] has no cap, because the caller already holds the body.
 // Default: 1 GiB (1073741824 bytes).
 func WithMaxBodyBytes(maxBodyBytes int64) WebhookOption {
-	panic(notImplemented)
+	return WebhookOption{apply: func(s *webhookSettings) {
+		s.maxBodyBytes, s.maxBodyBytesSet = maxBodyBytes, true
+	}}
 }

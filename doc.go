@@ -5,8 +5,8 @@
 //
 //	import alsoasked "github.com/AlsoAsked/also-asked-go"
 //
-// This version is a signature-only stub: every call panics with "not
-// implemented", and nothing is published.
+// The webhook functions are still a signature-only stub: they panic with "not
+// implemented".
 //
 // Errors: responses come back as [*APIError], matched with [errors.Is] on the
 // Err sentinels ([ErrRateLimit], [ErrValidation] and the rest); errors that
