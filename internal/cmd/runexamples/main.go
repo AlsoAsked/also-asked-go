@@ -175,13 +175,9 @@ type runOptions struct {
 	advisory []string
 }
 
-// run builds the selected programs, starts the mock server and runs them,
-// and returns the number of failures.
-func run(ctx context.Context, options runOptions, names []string) (int, error) {
-	write, packaged := options.write, options.packaged
-	if packaged {
-		names = []string{"quickstart"}
-	}
+// selectPrograms returns the examples and the handlers called in names, or all
+// of them when names is empty.
+func selectPrograms(names []string) ([]example, []handler) {
 	chosen := func(name string) bool {
 		return len(names) == 0 || slices.Contains(names, name)
 	}
@@ -197,6 +193,29 @@ func run(ctx context.Context, options runOptions, names []string) (int, error) {
 			selectedHandlers = append(selectedHandlers, item)
 		}
 	}
+	return selectedExamples, selectedHandlers
+}
+
+// splitHandlers separates the handlers that gate from the advisory ones.
+func splitHandlers(all []handler, advisory []string) (gated, advised []handler) {
+	for _, item := range all {
+		if slices.Contains(advisory, item.name) {
+			advised = append(advised, item)
+		} else {
+			gated = append(gated, item)
+		}
+	}
+	return gated, advised
+}
+
+// run builds the selected programs, starts the mock server and runs them,
+// and returns the number of failures.
+func run(ctx context.Context, options runOptions, names []string) (int, error) {
+	write, packaged := options.write, options.packaged
+	if packaged {
+		names = []string{"quickstart"}
+	}
+	selectedExamples, selectedHandlers := selectPrograms(names)
 	total := len(selectedExamples) + len(selectedHandlers)
 	if total == 0 {
 		return 0, fmt.Errorf("no example or handler is called %s",
@@ -215,8 +234,19 @@ func run(ctx context.Context, options runOptions, names []string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("resolve the run directory: %w", err)
 	}
-	if buildErr := buildAll(ctx, dir, bin, packaged, selectedExamples, selectedHandlers); buildErr != nil {
+	// The advisory handlers build one by one, so that a build error of one of
+	// them only warns, while the examples and the other handlers gate.
+	gated, advised := splitHandlers(selectedHandlers, options.advisory)
+	if buildErr := buildAll(ctx, dir, bin, packaged, selectedExamples, gated); buildErr != nil {
 		return 0, buildErr
+	}
+	results := &tally{advisory: options.advisory}
+	for _, item := range advised {
+		if buildErr := build(ctx, bin, nil, []handler{item}); buildErr != nil {
+			results.record(buildErr, item.name)
+			continue
+		}
+		gated = append(gated, item)
 	}
 	mock, err := startMock(ctx, filepath.Join(dir, "port"))
 	if err != nil {
@@ -224,42 +254,44 @@ func run(ctx context.Context, options runOptions, names []string) (int, error) {
 	}
 	defer mock.stop()
 
-	failures, advisoryFailures := 0, 0
 	for _, item := range selectedExamples {
 		if err = runExample(ctx, mock, bin, item, write); err != nil {
-			failures++
+			results.failures++
 			fmt.Fprintf(os.Stderr, "FAIL %s: %v\n", item.name, err)
 			continue
 		}
 		say("ok %s", item.name)
 	}
-	for _, item := range selectedHandlers {
-		err = runHandler(ctx, mock, bin, item)
-		advisoryFailures, failures = tally(err, item.name, options.advisory, advisoryFailures, failures)
+	for _, item := range gated {
+		results.record(runHandler(ctx, mock, bin, item), item.name)
 	}
-	say("%d of %d passed", total-failures-advisoryFailures, total)
-	if advisoryFailures > 0 {
-		say("%d advisory handlers failed; they don't fail the run", advisoryFailures)
+	say("%d of %d passed", total-results.failures-results.advisoryFailures, total)
+	if results.advisoryFailures > 0 {
+		say("%d advisory handlers failed; they don't fail the run", results.advisoryFailures)
 	}
-	return failures, nil
+	return results.failures, nil
 }
 
-// tally reports a handler's result and returns the advisory and the other
-// failures so far: a failure of an advisory handler only warns.
-func tally(
-	err error, name string, advisory []string, advisoryFailures, failures int,
-) (newAdvisoryFailures, newFailures int) {
+// tally counts the failures of a run: a failure of an advisory handler only
+// warns.
+type tally struct {
+	advisory         []string
+	failures         int
+	advisoryFailures int
+}
+
+// record reports a handler's build or run result.
+func (t *tally) record(err error, name string) {
 	switch {
 	case err == nil:
-	case slices.Contains(advisory, name):
-		advisoryFailures++
+	case slices.Contains(t.advisory, name):
+		t.advisoryFailures++
 		fmt.Fprintf(os.Stderr, "ADVISORY FAIL %s: %v\n", name, err)
 		say("::warning title=Advisory webhook handler failed::%s", name)
 	default:
-		failures++
+		t.failures++
 		fmt.Fprintf(os.Stderr, "FAIL %s: %v\n", name, err)
 	}
-	return advisoryFailures, failures
 }
 
 // buildAll builds the programs of a run: from the module zip for the packaging

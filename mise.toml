@@ -110,13 +110,23 @@ run = [
 ]
 
 [tasks.examples]
-description = "Build and vet the examples module (its own go.mod, outside the SDK module)"
+description = "Format check, vet and build the examples module (its own go.mod) except the advisory chi and gin handlers"
 dir = "examples"
 run = [
-  "golangci-lint fmt --config ../.golangci.yml --diff",
-  "go vet ./...",
-  "go build ./...",
+  "golangci-lint fmt --config ../.golangci.yml --diff ./core/... ./jobs/... ./serverless/... ./webhooks/nethttp/... ./internal/...",
+  "go vet ./core/... ./jobs/... ./serverless/... ./webhooks/nethttp/... ./internal/...",
+  "go build ./core/... ./jobs/... ./serverless/... ./webhooks/nethttp/... ./internal/...",
+  # The manifest is the module's, so this one check can't leave chi and gin out.
   "go mod tidy -diff",
+]
+
+[tasks."examples:advisory"]
+description = "Format check, vet and build the advisory chi and gin handlers; CI runs them with continue-on-error"
+dir = "examples"
+run = [
+  "golangci-lint fmt --config ../.golangci.yml --diff ./webhooks/chi/... ./webhooks/gin/...",
+  "go vet ./webhooks/chi ./webhooks/gin",
+  "go build ./webhooks/chi ./webhooks/gin",
 ]
 
 [tasks.smoke]
