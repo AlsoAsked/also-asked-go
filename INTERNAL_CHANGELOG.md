@@ -128,6 +128,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- The conformance submodule moves from contract-v1.3.4 to the contract-v1.4.0 tag, which requires the pinned `gh`
+  block in a tag-is-publish `release.yml` (this one has it) and corrects v1.3.4's class to a minor.
 - The conformance submodule moves from contract-v1.3.2 to the contract-v1.3.4 tag (v1.3.3 added the scenario that
   `StartSearch` has no wait bound, and its pin had no entry; v1.3.4 splits the empty idempotency key out of
   `requests/malformed-idempotency-key`, so Go's skip is gone).
