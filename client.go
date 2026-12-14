@@ -215,6 +215,9 @@ func (c *Client) ListSearches(ctx context.Context, page, count int, opts ...Requ
 // iterator yields an [*APIError] matching [ErrRateLimit] whose Page is the page
 // to resume from, and stops. Items carry no Meta: to pace a large walk, use
 // [Client.ListSearches].
+//
+// Worst case under the defaults: about 2.5 minutes to each page's last response
+// headers, and no total bound; bound the walk with ctx.
 func (c *Client) IterateSearches(
 	ctx context.Context, page, count int, opts ...RequestOption,
 ) iter.Seq2[*SearchSummary, error] {
@@ -320,9 +323,9 @@ func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...Requ
 // unlike the API's operation of the same name: typically 15 to 30 seconds, and
 // up to 20 minutes ([WithWaitTimeout]). In a web request, use
 // [Client.StartSearch] and a webhook instead. One term is sent synchronously;
-// two or more, or a ctx deadline below about 100 seconds, are sent with async
-// and polled. It returns the complete search, which can hold failed queries, or
-// an error.
+// two or more, or a ctx deadline, [WithRequestTimeout] or [WithWaitTimeout]
+// below about 100 seconds, are sent with async and polled. It returns the
+// complete search, which can hold failed queries, or an error.
 //
 // terms is a non-empty ordered list; the SDK never trims, deduplicates or
 // rewrites terms. Identical terms are sent as given, and the server refuses

@@ -24,7 +24,10 @@ func WithEnvironment(environment Environment) ClientOption {
 // WithBaseURL sets the API's base URL: an https origin plus the version path,
 // such as https://sandbox.alsoaskedapi.com/v1.1. Plain http is allowed only to
 // a loopback host as written: localhost, a four-part 127.x.y.z or [::1]. It
-// turns off the key-prefix inference and check. Default: from the key's prefix.
+// replaces the base URL the key's prefix picks, and a key with an unrecognised
+// prefix is accepted; the environment is still read from a recognised prefix,
+// and [WithEnvironment] is still checked against it. Default: from the key's
+// prefix.
 //
 // The URL is never trimmed. After one trailing slash is removed, [NewClient]
 // returns a [*ConfigurationError] for a base URL with leading or trailing
@@ -41,7 +44,10 @@ func WithBaseURL(baseURL string) ClientOption {
 // WithRequestTimeout sets the time limit of each attempt, measured to the
 // response headers; when set, it applies to every request. It must be positive:
 // zero or below is a [*ConfigurationError] from [NewClient]. Default: 130
-// seconds for a synchronous POST /search, 30 seconds for everything else.
+// seconds for a synchronous POST /search, 30 seconds for everything else. A
+// value below about 100 seconds makes [Client.PerformSearch] send its POST with
+// async and poll, so even a one-term search that finishes sooner returns at the
+// next poll, 5, 15 or 35 seconds in.
 func WithRequestTimeout(timeout time.Duration) ClientOption {
 	return ClientOption{apply: func(s *settings) {
 		s.requestTimeout, s.requestTimeoutSet = timeout, true
@@ -64,7 +70,7 @@ func WithMaxRetries(maxRetries int) ClientOption {
 // from [NewClient]. Polls inside PerformSearch and WaitForSearch
 // wait out a Retry-After up to the wait timeout instead. Default: 60 seconds.
 // Under the defaults a call blocks for at most about 2.5 minutes to its last
-// response headers (4.2 for a one-term PerformSearch's POST).
+// response headers (4.2 minutes for a one-term PerformSearch's POST).
 func WithMaxRetryWait(wait time.Duration) ClientOption {
 	return ClientOption{apply: func(s *settings) {
 		s.maxRetryWait, s.maxRetryWaitSet = wait, true
@@ -130,7 +136,9 @@ func (s waitSettings) timeoutOr(def time.Duration) time.Duration {
 // WaitForSearch's first GET isn't capped by it, so 0 is valid: WaitForSearch
 // reads the search once and returns it if it is complete, or a
 // [*SearchWaitTimeoutError] at once. A negative timeout is an
-// [*InvalidArgumentError] and nothing is sent. Default: 20 minutes.
+// [*InvalidArgumentError] and nothing is sent. A value below about 100 seconds
+// makes [Client.PerformSearch] send its POST with async and poll, as a
+// [WithRequestTimeout] does. Default: 20 minutes.
 func WithWaitTimeout(timeout time.Duration) WaitOption {
 	return WaitOption{apply: func(s *waitSettings) {
 		s.timeout, s.timeoutSet = timeout, true

@@ -93,6 +93,10 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- Doc comments: `PerformSearch`, `WithRequestTimeout` and `WithWaitTimeout` name every trigger of the async POST
+  (a ctx deadline, a request timeout or a wait timeout below about 100 seconds) and what it costs a one-term
+  search; `IterateSearches` gives its blocking time; `WithBaseURL` says the environment is still read from the key's
+  prefix and checked against `WithEnvironment`; `WithMaxRetryWait` says "4.2 minutes".
 - `VerifyWebhookRequest` wraps a body-read failure as `alsoasked: read the webhook body: …` (`errors.Is` and
   `errors.As` still reach the cause), and its doc comment says that any error that isn't a webhook error is that
   read error.
