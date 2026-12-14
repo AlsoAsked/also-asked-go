@@ -163,16 +163,17 @@ func parseTimestamp(v any) (time.Time, bool) {
 		fraction = fraction[:9]
 	}
 	nanos, _ := strconv.Atoi(fraction + strings.Repeat("0", 9-len(fraction)))
-	offset := 0
+	offset, offsetMinutes := 0, 0
 	if m[8] != "" {
 		hours, _ := strconv.Atoi(m[9])
-		minutes, _ := strconv.Atoi(m[10])
-		offset = hours*60 + minutes
+		offsetMinutes, _ = strconv.Atoi(m[10])
+		offset = hours*60 + offsetMinutes
 		if m[8] == "-" {
 			offset = -offset
 		}
 	}
-	if year < 1 || month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59 || offset >= maxOffsetMinutes || offset <= -maxOffsetMinutes {
+	if year < 1 || month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59 ||
+		offsetMinutes > 59 || offset >= maxOffsetMinutes || offset <= -maxOffsetMinutes {
 		return time.Time{}, false
 	}
 	t := time.Date(year, time.Month(month), day, hour, minute, second, nanos, time.UTC)
