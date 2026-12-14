@@ -177,6 +177,15 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   print `Queued search <id>` where the runner reads it. The `handle_errors`, `start_and_wait` and `configuration`
   examples changed to fit the mock sessions. `mise run lint` runs the snippet check with its concept coverage, no
   longer with `--no-coverage`.
+- The chi and gin webhook handlers are advisory, as plan section 2.17 has it: `mise run examples:run` passes
+  `-advisory chi,gin` to the runner, which reports their failures with a warning annotation and doesn't fail,
+  `mise run examples:test` leaves them out, and the CI `examples` job runs them as `examples:test:advisory` with
+  `continue-on-error`. The `net/http` handler of the README still gates.
+- The three webhook handlers say in a comment that any error other than the three webhook errors is the body's read
+  error and answers 500, and the shared handler test has an unreadable body that checks it.
+- The README's Configuration section no longer holds the blocking times or the proxy and certificate notes, which the
+  contract keeps on the docs page, and says the 130-second request timeout is for a one-term `PerformSearch`. The quick
+  start writes `alsoasked.LanguageEn` and `alsoasked.RegionGB`, as the options table asks; its output is unchanged.
 
 ### Fixed
 

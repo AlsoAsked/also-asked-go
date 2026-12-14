@@ -11,7 +11,11 @@
 // Run it from the module root, as mise run examples:run does. It needs
 // Python 3.11 or later for the mock server.
 //
-//	go run ./internal/cmd/runexamples [-write] [-package] [name ...]
+//	go run ./internal/cmd/runexamples [-write] [-package] [-advisory names] [name ...]
+//
+// With -advisory chi,gin a failure of those handlers is reported, with a
+// GitHub warning annotation, but doesn't fail the run: only the net/http
+// handler of the README gates (plan section 2.17).
 //
 // With -package it runs only the quick start, built the way a user of the
 // module builds it: from the module zip, in a clean consumer module (the
@@ -131,8 +135,14 @@ func main() {
 		"record the standard output as the expected files instead of comparing")
 	packaged := flag.Bool("package", false,
 		"build the quick start from the module zip in a clean module and run only that")
+	advisory := flag.String("advisory", "",
+		"comma-separated handlers whose failures are reported but don't fail the run")
 	flag.Parse()
-	failures, err := run(context.Background(), *write, *packaged, flag.Args())
+	failures, err := run(context.Background(), runOptions{
+		write:    *write,
+		packaged: *packaged,
+		advisory: strings.Split(*advisory, ","),
+	}, flag.Args())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "runexamples:", err)
 		os.Exit(1)
@@ -157,9 +167,18 @@ func pause(ctx context.Context, d time.Duration) {
 	}
 }
 
+// runOptions are the flags of a run.
+type runOptions struct {
+	write    bool
+	packaged bool
+	// advisory names the handlers whose failures don't fail the run.
+	advisory []string
+}
+
 // run builds the selected programs, starts the mock server and runs them,
 // and returns the number of failures.
-func run(ctx context.Context, write, packaged bool, names []string) (int, error) {
+func run(ctx context.Context, options runOptions, names []string) (int, error) {
+	write, packaged := options.write, options.packaged
 	if packaged {
 		names = []string{"quickstart"}
 	}
@@ -205,7 +224,7 @@ func run(ctx context.Context, write, packaged bool, names []string) (int, error)
 	}
 	defer mock.stop()
 
-	failures := 0
+	failures, advisoryFailures := 0, 0
 	for _, item := range selectedExamples {
 		if err = runExample(ctx, mock, bin, item, write); err != nil {
 			failures++
@@ -215,13 +234,32 @@ func run(ctx context.Context, write, packaged bool, names []string) (int, error)
 		say("ok %s", item.name)
 	}
 	for _, item := range selectedHandlers {
-		if err = runHandler(ctx, mock, bin, item); err != nil {
-			failures++
-			fmt.Fprintf(os.Stderr, "FAIL %s: %v\n", item.name, err)
-		}
+		err = runHandler(ctx, mock, bin, item)
+		advisoryFailures, failures = tally(err, item.name, options.advisory, advisoryFailures, failures)
 	}
-	say("%d of %d passed", total-failures, total)
+	say("%d of %d passed", total-failures-advisoryFailures, total)
+	if advisoryFailures > 0 {
+		say("%d advisory handlers failed; they don't fail the run", advisoryFailures)
+	}
 	return failures, nil
+}
+
+// tally reports a handler's result and returns the advisory and the other
+// failures so far: a failure of an advisory handler only warns.
+func tally(
+	err error, name string, advisory []string, advisoryFailures, failures int,
+) (newAdvisoryFailures, newFailures int) {
+	switch {
+	case err == nil:
+	case slices.Contains(advisory, name):
+		advisoryFailures++
+		fmt.Fprintf(os.Stderr, "ADVISORY FAIL %s: %v\n", name, err)
+		say("::warning title=Advisory webhook handler failed::%s", name)
+	default:
+		failures++
+		fmt.Fprintf(os.Stderr, "FAIL %s: %v\n", name, err)
+	}
+	return advisoryFailures, failures
 }
 
 // buildAll builds the programs of a run: from the module zip for the packaging

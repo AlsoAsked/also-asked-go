@@ -17,7 +17,7 @@ func main() {
 	search, err := client.PerformSearch(
 		context.Background(),
 		[]string{"how to brew coffee"},
-		&alsoasked.SearchOptions{Language: "en", Region: "gb"},
+		&alsoasked.SearchOptions{Language: alsoasked.LanguageEn, Region: alsoasked.RegionGB},
 	)
 	if err != nil {
 		log.Fatal(err)
