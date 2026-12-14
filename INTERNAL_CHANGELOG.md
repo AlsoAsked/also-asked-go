@@ -8,6 +8,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- `memory_test.go`: `TestDecodeMemoryReport`, skipped unless `ALSOASKED_MEMORY_REPORT` is set, generates a depth-3
+  search body at test time (`ALSOASKED_MEMORY_TERMS`, default 1,000, times `ALSOASKED_MEMORY_BRANCH`, default 8) and
+  logs `GetSearch`'s peak heap above the baseline (`runtime/metrics`), the bytes allocated and the time. Before the
+  typed decoder: a 68 MB body (230 terms) peaked at 555 MB (8.1×) and allocated 919 MB; a 300 MB body (1,000 terms,
+  584,000 results) peaked at 2,380 MB and took 3.8 s.
 - The `conformance` and `coverage` mise tasks, now part of `check`, and the tools behind them:
   `internal/cmd/checkresults` compares `.cache/conformance-results.json` with the manifest through
   `conformance/tools/check_results.py`, taking the SDK version from `version.go` and the contract tag from the
