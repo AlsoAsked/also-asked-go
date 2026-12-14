@@ -46,6 +46,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   logs `GetSearch`'s peak heap above the baseline (`runtime/metrics`), the bytes allocated and the time. Before the
   typed decoder: a 68 MB body (230 terms) peaked at 555 MB (8.1×) and allocated 919 MB; a 300 MB body (1,000 terms,
   584,000 results) peaked at 2,380 MB and took 3.8 s.
+- `memory_test.go`: `TestDecodeWebhookV1MemoryReport`, with the same settings, generates a v1 webhook body as the live
+  API sends it (every descendant listed again at the top level, so about twice the size of the v1.1 body of the same
+  terms) and logs `readWebhook`'s peak heap, bytes allocated and time. Before the typed v1 path: a 16 MB body (20
+  terms) peaked at 91 MB (5.4×) and allocated 380 MB in 0.88 s; a 34 MB body (40 terms) peaked at 212 MB (6.2×) and
+  allocated 760 MB in 1.3 s.
 - The `conformance` and `coverage` mise tasks, now part of `check`, and the tools behind them:
   `internal/cmd/checkresults` compares `.cache/conformance-results.json` with the manifest through
   `conformance/tools/check_results.py`, taking the SDK version from `version.go` and the contract tag from the
