@@ -334,6 +334,10 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 - `PerformSearch`'s doc no longer lists a poll's 429 among the errors that carry a `SearchID` and match
   `ErrRateLimit`: a poll's 429 is waited out, and a time limit that cuts the wait is a `*SearchWaitTimeoutError`. The
   other docs (`ErrRateLimit`, `APIError.Retryable`, `WithWaitTimeout`, the README) make no such claim.
+- The docs of `SearchWaitTimeoutError` and its `Unwrap` say that `Unwrap` returns `context.DeadlineExceeded` when the
+  caller's context deadline ended the wait and nil when `WithWaitTimeout` did, and that a cancel during a wait gives
+  ctx's own `context.Canceled`, never this error. The code is unchanged: it still returns whatever context error it
+  holds, which is only ever the deadline's, and `waittimeout_test.go` keeps checking it.
 
 ### Fixed
 
