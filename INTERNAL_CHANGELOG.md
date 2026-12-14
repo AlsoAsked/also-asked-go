@@ -23,6 +23,12 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 - `version.go` with the unexported `const version` the release task reads (`0.0.0` until the first release), and
   the unexported `userAgent`, which builds `also-asked-go/<version> (go/<Go version>)` and a test of its form
   against the contract's User-Agent pattern.
+- `mise run examples:run`, which runs `internal/cmd/runexamples`: it builds the examples, starts the conformance mock
+  server, opens an example session for each program, runs it with `ALSOASKED_BASE_URL` set to the session and compares
+  its output with `examples/expected/<name>.txt` (`-- -write` records it), then runs each webhook handler on a loopback
+  port and has the mock server deliver a valid, a tampered, a stale, an empty, an other-environment and a large event.
+  `mise run examples:test` runs the handler tests, `mise run snippets` copies the example regions into the README, and
+  the CI `examples` job runs the three, with Python 3.11 from `actions/setup-python` for the mock server.
 
 ### Changed
 

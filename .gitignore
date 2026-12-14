@@ -1,4 +1,5 @@
 /.names/
+/.examples/
 .vale/styles/*
 !.vale/styles/config/
 .vale/styles/config/*

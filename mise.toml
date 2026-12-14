@@ -84,6 +84,19 @@ run = [
   "go mod tidy -diff",
 ]
 
+[tasks."examples:test"]
+description = "The tests of the examples module: the webhook handlers, driven by signed sample deliveries"
+dir = "examples"
+run = "go test -race -count=1 ./..."
+
+[tasks."examples:run"]
+description = "Run every example and webhook handler against the conformance mock server (-write records the expected output)"
+run = "go run ./internal/cmd/runexamples"
+
+[tasks.snippets]
+description = "Copy the example regions into README.md"
+run = "python3 conformance/tools/snippets.py write --language go --target README.md"
+
 [tasks.check]
 description = "Run every check CI runs on a push"
 depends = ["lint", "test", "vuln", "apidiff", "names", "examples"]
