@@ -66,7 +66,7 @@ func bodyExcerpt(body []byte) string {
 // notSentSuffix returns the sentence of a call that ended before its first
 // attempt, preceded by a space, with the request it would have sent first.
 func notSentSuffix(id *requestIdentity) string {
-	return " No request was sent: the call's time limit had passed, " + id.method + " " + id.path + "."
+	return " No request was sent, " + id.method + " " + id.path + "."
 }
 
 // requestSuffix returns the request-ID sentence that ends the message of every

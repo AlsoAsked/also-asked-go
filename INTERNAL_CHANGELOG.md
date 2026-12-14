@@ -350,6 +350,10 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   (contract-v1.7.0, `lifecycle/poll-fails-after-retried-post#typed-404`); its `Retryable` stays false, and an untyped
   404 and every other class keep the sentence. `responseError` drops it for `typed.kind == "not_found"`;
   `searchknown_test.go` has a typed and an untyped 404 case, and `PerformSearch`'s doc says so.
+- `suffix.notSent` reads "No request was sent, {method} {path}." and no longer repeats the time limit, which the
+  class's own message ("The call's time limit passed before a response arrived.") already says (contract-v1.7.0,
+  `lifecycle/deadline-passed-before-first-attempt`); `notsent_test.go` checks the whole sentence after the class's
+  message.
 
 ### Fixed
 

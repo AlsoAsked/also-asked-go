@@ -51,7 +51,7 @@ func TestADeadlineThatPassedBeforeTheFirstAttemptSendsNothing(t *testing.T) {
 					len(timeout.RequestIDs) != 0 || timeout.RequestID != "" || len(stack.seen()) != 0 {
 					t.Fatalf("err = %#v", err)
 				}
-				mustContain(t, err.Error(), "No request was sent: the call's time limit had passed, "+tc.path+".")
+				mustContain(t, err.Error(), "The call's time limit passed before a response arrived. No request was sent, "+tc.path+".")
 				if strings.Contains(err.Error(), "last attempt sent") || strings.Contains(err.Error(), "No response") {
 					t.Errorf("message = %q", err)
 				}
