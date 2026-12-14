@@ -121,7 +121,7 @@ func (b *fakeBody) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func (b *fakeBody) Close() error { return nil }
+func (*fakeBody) Close() error { return nil }
 
 const (
 	sandboxKey = "aa-sandbox-unit0000000000000000000000000000000000"

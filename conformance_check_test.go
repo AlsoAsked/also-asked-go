@@ -269,7 +269,7 @@ func (r *runner) checkError(id string, err error, want jsonObject, secrets []str
 			failures = append(failures, fmt.Sprintf("%s: %s %s != %s", id, key, show(dump[key]), show(want[key])))
 		}
 	}
-	failures = append(failures, r.checkErrorExtras(id, err, dump, want)...)
+	failures = append(failures, checkErrorExtras(id, err, dump, want)...)
 	failures = append(failures, checkPresence(id, dump, want)...)
 	failures = append(failures, checkMessage(id, dump, want)...)
 	if asBool(want["secretsAbsent"]) && leakedSecret(errorForms(err), secrets) {
@@ -280,7 +280,7 @@ func (r *runner) checkError(id string, err error, want jsonObject, secrets []str
 
 // checkErrorExtras checks the keys with a check of their own: the excerpt
 // length, the argument, the fields and the cause keys.
-func (r *runner) checkErrorExtras(id string, err error, dump, want jsonObject) []string {
+func checkErrorExtras(id string, err error, dump, want jsonObject) []string {
 	var failures []string
 	if limit, ok := asInt(want["bodyExcerptLength"]); ok {
 		if got := utf8.RuneCountInString(asString(dump["bodyExcerpt"])); got != limit {

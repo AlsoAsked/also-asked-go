@@ -97,6 +97,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- The lint configuration no longer hides revive's `unused-parameter` and `unused-receiver` checks (the stub
+  exclusion is gone); `unused-parameter` allows the reserved `opts` parameters, and the three unused receivers it
+  found are unnamed or turned into functions.
 - A plain `go test` without the conformance directory now passes and writes no results file: `TestMain` writes
   `.cache/conformance-results.json` only when a scenario result was recorded or `ALSOASKED_PASSES` or
   `ALSOASKED_RESULTS` is set, and skips the write when the contract is unreadable outside CI. The `nofixtures` mise

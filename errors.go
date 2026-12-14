@@ -489,7 +489,7 @@ type WebhookMalformedBodyError struct {
 }
 
 // Error returns the message, which says what is wrong with the body.
-func (e *WebhookMalformedBodyError) Error() string {
+func (*WebhookMalformedBodyError) Error() string {
 	return "The webhook body is authentic but empty, not a JSON object or can't be decoded."
 }
 
