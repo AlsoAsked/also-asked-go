@@ -303,6 +303,17 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   `conformance` and `coverage`) and lists what CI also runs and `check` leaves out: `examples:test`, `examples:run`,
   `package`, `fuzz`, the socket-pass results check, the advisory examples tasks, the Go matrix and the smoke test; it
   said `check` runs what CI runs except the Go matrix.
+- Every error `PerformSearch` raises once the search ID is known (a poll failed after the POST's 2xx, so `SearchID` is
+  set) has `Retryable` false whatever its type (`*APIError`, `*APIConnectionError`, `*APITimeoutError`;
+  `*UnexpectedResponseError` already was), and its message holds "Search {id} was created. To keep waiting for it,
+  call WaitForSearch(ctx, "{id}"); don't perform it again." after the class's message and before the request-ID
+  sentence (contract-v1.6.0, `lifecycle/perform-search-poll-error-is-not-retryable`). The type, `errors.Is` sentinel
+  and `StatusCode` are unchanged, so a typed 500 still matches `ErrServer`. `searchState.performing` marks the state
+  of `PerformSearch`; `exchange.searchKnown` and `knownSentence` apply the rule in `responseError`, `unexpected` and
+  `connectionError`, so `WaitForSearch`, `StartSearch`'s POST and every other call are unchanged. The docs of
+  `ErrServer`, `APIError.Retryable`, `APIConnectionError.Retryable` and `PerformSearch`, which said these errors are
+  retryable and to check `SearchID`, say it now. `searchknown_test.go` covers typed 500s, untyped 502s, resets, a
+  typed 404 and a 200 that isn't JSON, the same polls under `WaitForSearch`, and a failed POST.
 
 ### Fixed
 

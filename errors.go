@@ -45,8 +45,9 @@ var (
 	// ErrServer matches an internal_server 500: the request created no charged
 	// search, or its incomplete terms were set to error and refunded. The
 	// exception is an error from [Client.PerformSearch] whose SearchID is set:
-	// the search exists and was charged, so don't send the call again, call
-	// [Client.WaitForSearch] with that SearchID.
+	// the search exists and was charged, so it still matches ErrServer, but its
+	// Retryable is false, and you call [Client.WaitForSearch] with that SearchID
+	// instead of performing the search again.
 	ErrServer = errors.New("alsoasked: server error")
 )
 
@@ -120,11 +121,12 @@ type APIError struct {
 	// points.
 	BodyExcerpt string
 	// Retryable is true when sending this exact call again is safe: a 429, a typed
-	// 500 and other 5xx except 525 and 526. It is judged from the response alone:
-	// an error from [Client.PerformSearch] with SearchID set comes after the
-	// search was created and charged, even when Retryable is true, so resend
-	// nothing and call [Client.WaitForSearch] with SearchID (IdempotencyKey is
-	// the key the search was sent with).
+	// 500 and other 5xx except 525 and 526. It is false on an error from
+	// [Client.PerformSearch] whose SearchID is set, whatever its type: the search
+	// was created and charged, and performing it again creates a second one, so
+	// call [Client.WaitForSearch] with SearchID instead (IdempotencyKey is the
+	// key the search was sent with). The errors of [Client.WaitForSearch] keep
+	// the value of their type, because waiting again is safe.
 	Retryable bool
 
 	message string
@@ -279,7 +281,9 @@ type APIConnectionError struct {
 	IdempotencyKey string
 	// SearchID is the search the call was waiting on; "" when it wasn't known.
 	SearchID string
-	// Retryable is true: sending the same call again is safe.
+	// Retryable is true: sending the same call again is safe, except for an
+	// error from [Client.PerformSearch] whose SearchID is set, where it is false
+	// because the search exists: call [Client.WaitForSearch] instead.
 	Retryable bool
 
 	cause   error

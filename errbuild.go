@@ -222,7 +222,7 @@ func (e *requestErrors) responseError(r *reply, ex *exchange) (*requestIdentity,
 	if !c.hasMessage {
 		message = untypedMessage(r, typed.object, retryAfter)
 	}
-	message += trailingHint(c, r, typed.object, retryAfter) + requestSuffix(identity, e.now())
+	message += trailingHint(c, r, typed.object, retryAfter) + ex.knownSentence() + requestSuffix(identity, e.now())
 	if state := ex.searchState(); state != nil {
 		state.rememberResponse(meta, identity)
 	}
@@ -240,7 +240,7 @@ func (e *requestErrors) responseError(r *reply, ex *exchange) (*requestIdentity,
 		Credits:        f.credits,
 		IdempotencyKey: spec.idempotencyKey,
 		SearchID:       ex.searchID(),
-		Retryable:      c.retryable,
+		Retryable:      c.retryable && !ex.searchKnown(),
 		message:        message,
 	}
 	if !typed.hasKind {
@@ -284,7 +284,7 @@ func (e *requestErrors) unexpected(r *reply, ex *exchange, resendKey string, ide
 	if identity == nil {
 		identity = ex.identity()
 	}
-	suffix := requestSuffix(identity, e.now())
+	suffix := ex.knownSentence() + requestSuffix(identity, e.now())
 	var message string
 	if r.isRedirect() {
 		location, has := r.value("Location")
@@ -419,9 +419,9 @@ func (e *requestErrors) connectionError(ex *exchange, s *sent) error {
 		Credits:        f.credits,
 		IdempotencyKey: spec.idempotencyKey,
 		SearchID:       ex.searchID(),
-		Retryable:      true,
+		Retryable:      !ex.searchKnown(),
 		cause:          s.err,
-		message:        connectionMessage(s.timedOut, requestSuffix(ex.identity(), e.now())),
+		message:        connectionMessage(s.timedOut, ex.knownSentence()+requestSuffix(ex.identity(), e.now())),
 	}
 	if s.timedOut {
 		return &APITimeoutError{APIConnectionError: conn}

@@ -341,10 +341,11 @@ func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...Requ
 // the error's IdempotencyKey, before its RetryBefore. A wait that runs out is a
 // [*SearchWaitTimeoutError]; call [Client.WaitForSearch] with its SearchID
 // rather than performing the search again. The same goes for any other error
-// that carries a SearchID, such as a poll's 429 or 500, even when Retryable is
-// true or it matches [ErrServer]: the POST created and charged the search, so
-// send nothing again and call [Client.WaitForSearch] with that SearchID (the
-// error's IdempotencyKey is the key it was sent with).
+// that carries a SearchID, such as a poll's 429 or 500: the POST created and
+// charged the search, so these errors have Retryable false whatever their type
+// (they still match [ErrServer] or [ErrRateLimit]), and their message says to
+// call [Client.WaitForSearch] with that SearchID; the error's IdempotencyKey is
+// the key the search was sent with.
 func (c *Client) PerformSearch(
 	ctx context.Context, terms []string, options *SearchOptions, opts ...WaitOption,
 ) (*Search, error) {
@@ -439,6 +440,7 @@ func (c *Client) performOrStart(
 	values, key := request.terms, request.key
 	now := c.cfg.seams.now
 	state := startState(key, copySearchInputs(values, options), now(), !wait || len(values) > 1)
+	state.performing = wait
 	waitBound := newBound(now, request.waitTimeout)
 
 	spec := c.newSpec(ctx, http.MethodPost, "/search")

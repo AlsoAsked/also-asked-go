@@ -52,7 +52,10 @@ type searchState struct {
 	// asyncFirst is whether the first POST asks for async: a start, or a search
 	// of several terms.
 	asyncFirst bool
-
+	// performing is whether PerformSearch owns the call: a poll error it
+	// raises carries the search ID, so it is never retryable and says the
+	// search was created. WaitForSearch's isn't.
+	performing              bool
 	searchID                string
 	ambiguous               bool
 	conflictBudgetExhausted bool
@@ -198,6 +201,22 @@ func (e *exchange) searchState() *searchState {
 		return nil
 	}
 	return e.spec.search.state
+}
+
+// searchKnown reports whether the request is a poll of PerformSearch, whose
+// errors carry the search ID of a search that was created and charged.
+func (e *exchange) searchKnown() bool {
+	state := e.searchState()
+	return state != nil && state.performing && e.isPoll() && state.searchID != ""
+}
+
+// knownSentence is the sentence that such an error's message holds before its
+// request-ID sentence, preceded by a space; "" for any other request.
+func (e *exchange) knownSentence() string {
+	if !e.searchKnown() {
+		return ""
+	}
+	return searchKnownSentence(e.searchState().searchID)
 }
 
 // searchID returns the search ID this request is about, when known.

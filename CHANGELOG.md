@@ -9,3 +9,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 ### Added
 
 - Initial release.
+
+### Changed
+
+- An error that `PerformSearch` returns after the search was created (a poll failed, so the error has a `SearchID`)
+  is never retryable, whatever its type: `Retryable` is false, and the message says to call `WaitForSearch` with the
+  search ID and not to perform the search again. It still matches `ErrServer` or `ErrRateLimit`.

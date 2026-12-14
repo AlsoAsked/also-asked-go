@@ -41,6 +41,13 @@ func waitForSearchCall(searchID string) string {
 	return `WaitForSearch(ctx, "` + searchID + `")`
 }
 
+// searchKnownSentence is the sentence an error of PerformSearch holds once the
+// search exists, preceded by a space.
+func searchKnownSentence(searchID string) string {
+	return " Search " + searchID + " was created. To keep waiting for it, call " + waitForSearchCall(searchID) +
+		"; don't perform it again."
+}
+
 // bodyExcerpt returns the first code points of a body, decoded as UTF-8 with
 // replacement.
 func bodyExcerpt(body []byte) string {
