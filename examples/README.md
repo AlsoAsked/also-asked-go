@@ -10,7 +10,8 @@ starts the conformance mock server, opens an example session for each program, r
 the session and compares its output with [expected/](expected/), then runs each webhook handler on a loopback port and
 has the mock server deliver a valid, a tampered, a stale, an empty, an other-environment and a large event to it. Only
 the `net/http` handler of the README gates: the chi and gin handlers are advisory, so `mise run examples:run` reports
-their failures without failing, and CI runs `mise run examples:test:advisory` with `continue-on-error`.
+their build and run failures without failing, and CI runs `mise run examples:advisory` and
+`mise run examples:test:advisory` with `continue-on-error`.
 `mise run examples:run -- -write` records the output as the expected files. `mise run snippets` copies each region
 into the README.
 

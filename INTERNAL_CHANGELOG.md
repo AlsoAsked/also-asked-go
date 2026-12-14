@@ -243,6 +243,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   `-advisory chi,gin` to the runner, which reports their failures with a warning annotation and doesn't fail,
   `mise run examples:test` leaves them out, and the CI `examples` job runs them as `examples:test:advisory` with
   `continue-on-error`. The `net/http` handler of the README still gates.
+- The chi and gin handlers are advisory in the build and the vet too: `mise run examples` formats, vets and builds only
+  `core/`, `jobs/`, `serverless/` and `webhooks/nethttp` (and still runs the module-wide `go mod tidy -diff`), the new
+  `mise run examples:advisory` does the same for chi and gin and runs in CI with `continue-on-error`, and
+  `runexamples` builds each advisory handler on its own, so a build error of one prints `ADVISORY FAIL` and a warning
+  annotation and the run goes on, while a build error of an example or of the `net/http` handler still fails it.
 - The three webhook handlers say in a comment that any error other than the three webhook errors is the body's read
   error and answers 500, and the shared handler test has an unreadable body that checks it.
 - The README's Configuration section no longer holds the blocking times or the proxy and certificate notes, which the

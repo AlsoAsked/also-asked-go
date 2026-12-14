@@ -343,9 +343,12 @@ jobs:
       # END template: install-tools
       - name: Build and vet the examples module
         run: mise run examples
+      # The chi and gin handlers are advisory; only the net/http handler of the README gates a release (plan 2.17).
+      - name: Build and vet the advisory webhook handlers
+        continue-on-error: true
+        run: mise run examples:advisory
       - name: Test the webhook handlers
         run: mise run examples:test
-      # The chi and gin handlers are advisory; only the net/http handler of the README gates a release (plan 2.17).
       - name: Test the advisory webhook handlers
         continue-on-error: true
         run: mise run examples:test:advisory
