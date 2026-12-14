@@ -46,6 +46,10 @@ func describe(err error) (advice, requestID, rayID string, retryable bool) {
 	// The classic errors.As; errors.AsType (Go 1.26) does the same with no variable.
 	var apiErr *alsoasked.APIError
 	if errors.As(err, &apiErr) {
+		// A poll's error from PerformSearch still matches ErrServer or another sentinel, but the search exists.
+		if apiErr.SearchID != "" {
+			return searchCreated(apiErr.SearchID), apiErr.RequestID, apiErr.RayID, apiErr.Retryable
+		}
 		return responseAdvice(err, apiErr), apiErr.RequestID, apiErr.RayID, apiErr.Retryable
 	}
 	if e, ok := errors.AsType[*alsoasked.SearchWaitTimeoutError](err); ok {
@@ -56,9 +60,15 @@ func describe(err error) (advice, requestID, rayID string, retryable bool) {
 	}
 	// Check the timeout before the connection error: an *APITimeoutError matches both.
 	if e, ok := errors.AsType[*alsoasked.APITimeoutError](err); ok {
+		if e.SearchID != "" {
+			return searchCreated(e.SearchID), e.RequestID, e.RayID, e.Retryable
+		}
 		return "try again, or raise WithRequestTimeout", e.RequestID, e.RayID, e.Retryable
 	}
 	if e, ok := errors.AsType[*alsoasked.APIConnectionError](err); ok {
+		if e.SearchID != "" {
+			return searchCreated(e.SearchID), e.RequestID, e.RayID, e.Retryable
+		}
 		return "check the network, then try again", e.RequestID, e.RayID, e.Retryable
 	}
 	if e, ok := errors.AsType[*alsoasked.UnexpectedResponseError](err); ok {
@@ -80,6 +90,12 @@ func describe(err error) (advice, requestID, rayID string, retryable bool) {
 		return "answer 413 and log the event", e.RequestID, e.RayID, e.Retryable
 	}
 	return "an error this version of the example doesn't know", "", "", false
+}
+
+// searchCreated is the advice for an error of PerformSearch that carries a SearchID, whatever its type: the search
+// exists and was charged, so performing it again would charge a second one.
+func searchCreated(searchID string) string {
+	return "search " + searchID + " was created: call WaitForSearch with it, and don't perform the search again"
 }
 
 // responseAdvice branches on the error type of an *APIError with errors.Is, with a default for types a later

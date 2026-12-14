@@ -140,6 +140,12 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- The `handle_errors` example gives the advice "search X was created: call `WaitForSearch` with it, and don't perform
+  the search again" to any error that carries a `SearchID`, before it branches on the type: a poll's typed 500 from
+  `PerformSearch` still matches `ErrServer`, whose advice ("try again; no search was charged") was wrong for it.
+- The conformance submodule moves from contract-v1.6.0 to the contract-v1.7.0 tag, three corrections: a typed
+  `not_found` from `PerformSearch` gets no "was created" sentence, the no-request-sent sentence is shorter, and
+  `SearchWaitTimeoutError.Unwrap` never returns `context.Canceled` (the fixes are the three commits before the pin).
 - The `PerformSearch` doc's paragraph on errors that carry a `SearchID` is three short paragraphs, not one long
   sentence with nested parentheses.
 - `CHANGELOG.md` lists only "Initial release" again: the earlier bullets for the contract-v1.6.0 corrections (a poll
