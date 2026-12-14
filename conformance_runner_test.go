@@ -103,7 +103,7 @@ type runner struct {
 	scenario jsonObject
 	expected jsonObject
 	socket   bool
-	server   *mockServer
+	server   sessionServer
 	session  string
 	apiKey   string
 
@@ -149,7 +149,7 @@ func replacePlaceholders(text string, placeholders map[string]string) string {
 
 // newRunner loads a scenario and opens its session when the pass is the
 // socket one.
-func newRunner(item runItem, pass string, server *mockServer) (*runner, error) {
+func newRunner(item runItem, pass string, server sessionServer) (*runner, error) {
 	scenario, err := loadScenario(item.entry, item.caseName)
 	if err != nil {
 		return nil, err
@@ -191,6 +191,7 @@ func (r *runner) openSession() error {
 		return err
 	}
 	r.session = asString(session["id"])
+	r.server.bind(r.session, r.resolveRef)
 	r.placeholders = map[string]string{}
 	for name, value := range asObject(session["placeholders"]) {
 		r.placeholders[name] = asString(value)

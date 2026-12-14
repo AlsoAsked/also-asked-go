@@ -28,6 +28,18 @@ func pause(d time.Duration) {
 	<-timer.C
 }
 
+// sessionServer is what a socket-pass run needs of the server that answers
+// its scenario: the mock server, or the httptest server of the extra pass.
+type sessionServer interface {
+	createSession(scenario, caseName string, timeScale float64) (jsonObject, error)
+	verdict(id string) (jsonObject, error)
+	forget(id string)
+	connects(reset bool) ([]any, error)
+	// bind gives the session the resolver of the run's $ref bindings, which
+	// the mock server resolves from the requests it saw.
+	bind(id string, resolve func(ref string) (any, bool))
+}
+
 // mockServer is the conformance repository's mock server, started once per
 // test process on a loopback port.
 type mockServer struct {
@@ -37,6 +49,9 @@ type mockServer struct {
 	client *http.Client
 	stderr *bytes.Buffer
 }
+
+// bind does nothing: the mock server resolves bindings itself.
+func (*mockServer) bind(string, func(string) (any, bool)) {}
 
 // newControlClient is the HTTP client of the control routes; it never uses
 // a proxy.

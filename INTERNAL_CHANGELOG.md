@@ -8,6 +8,10 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- `conformance_httptest_test.go`: `TestConformanceThroughAnHTTPTestServer`, an extra pass in every matrix cell with no
+  Python: a Go `httptest.Server` whose handler is the in-process matcher serves the exchanges of each scenario that
+  the socket pass runs (faults by hijacking and closing the connection, a manual clock for the seams), and the
+  runner's usual checks read its verdict. It is not reported in the results file.
 - `idempotency_key_test.go`: a table test of steps s2 to s9 of `requests/malformed-idempotency-key` (256 characters,
   space, double quote, comma, backslash, trailing newline, tab, non-ASCII) on `PerformSearch` and `StartSearch`: each
   is an `*InvalidArgumentError` naming `IdempotencyKey` and sends no request; a second test records that the empty

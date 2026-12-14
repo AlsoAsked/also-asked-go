@@ -53,6 +53,9 @@ type scriptedTransport struct {
 	serverOffset time.Duration
 	// resolve gives the value a binding names, once the step that produces it has run.
 	resolve func(ref string) (any, bool)
+	// lenient skips the windows and the time-to-headers limit, which only the
+	// in-process pass checks, as the mock server does.
+	lenient bool
 
 	mu         sync.Mutex
 	exchanges  []*scriptedExchange
@@ -118,25 +121,28 @@ func (s *scriptedTransport) remaining() int {
 // problems lists what the run left wrong: an unconsumed exchange, a failed
 // request check and a request the script doesn't expect.
 func (s *scriptedTransport) problems() []string {
+	failures, unconsumed := s.verdict()
+	if len(unconsumed) > 0 {
+		failures = append(failures, "unconsumed exchanges: "+strings.Join(unconsumed, ", "))
+	}
+	return failures
+}
+
+// verdict lists the failed request checks and the requests the script doesn't
+// expect, and the ids of the exchanges nothing consumed.
+func (s *scriptedTransport) verdict() (failures, unconsumed []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []string
 	for _, exchange := range s.exchanges {
-		out = append(out, exchange.failures...)
-	}
-	for _, text := range s.unexpected {
-		out = append(out, "unexpected request "+text)
-	}
-	var unconsumed []string
-	for _, exchange := range s.exchanges {
+		failures = append(failures, exchange.failures...)
 		if !exchange.consumed {
 			unconsumed = append(unconsumed, exchange.id)
 		}
 	}
-	if len(unconsumed) > 0 {
-		out = append(out, "unconsumed exchanges: "+strings.Join(unconsumed, ", "))
+	for _, text := range s.unexpected {
+		failures = append(failures, "unexpected request "+text)
 	}
-	return out
+	return failures, unconsumed
 }
 
 // keysOf returns the Idempotency-Key of each exchange with an id in ids.
@@ -329,6 +335,9 @@ func (s *scriptedTransport) check(
 	out = append(out, s.checkHeaders(exchange, req, asObject(expected["headers"]))...)
 	out = append(out, checkBody(body, expected)...)
 	out = append(out, s.checkKeyRelation(exchange, firstHeader(req.Header, "Idempotency-Key"), expected)...)
+	if s.lenient {
+		return out
+	}
 	out = append(out, checkWindow(expected, elapsed)...)
 	if want, ok := asFloat(expected["timeToHeaders"]); ok {
 		if got := limit.Seconds(); limit == 0 || math.Abs(got-want) > 0.05 {

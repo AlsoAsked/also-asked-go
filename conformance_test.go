@@ -380,25 +380,27 @@ func runScenarioTest(t *testing.T, m *manifest, item runItem, pass string, skips
 // reads the scenario's environment once per process, else here.
 func runOne(t *testing.T, item runItem, pass string) runResult {
 	t.Helper()
-	var server *mockServer
+	var server sessionServer
+	var mock *mockServer
 	if pass == "socket" {
 		var err error
-		if server, err = state.mock(); err != nil {
+		if mock, err = state.mock(); err != nil {
 			return failedResult(pass, err.Error())
 		}
+		server = mock
 	}
 	scenario, err := loadScenario(item.entry, item.caseName)
 	if err != nil {
 		return failedResult(pass, err.Error())
 	}
 	if pass == "socket" && needsOwnProcess(scenario) {
-		return runInChild(item, server)
+		return runInChild(item, mock)
 	}
 	return runScenarioPass(t, item, pass, server)
 }
 
 // runScenarioPass runs a scenario in this process.
-func runScenarioPass(t *testing.T, item runItem, pass string, server *mockServer) runResult {
+func runScenarioPass(t *testing.T, item runItem, pass string, server sessionServer) runResult {
 	t.Helper()
 	r, err := newRunner(item, pass, server)
 	if err != nil {
