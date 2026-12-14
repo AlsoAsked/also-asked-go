@@ -250,24 +250,21 @@ type Account struct {
 }
 
 // Format writes the account for the fmt verbs (%v, %+v, %#v and %s) without its
-// Email and Name.
-func (a *Account) Format(f fmt.State, verb rune) {
-	if a == nil {
-		_, _ = fmt.Fprint(f, "<nil>")
-		return
-	}
+// Email and Name, whether it is printed as a value, through a pointer, in a
+// slice or in a struct field.
+func (a Account) Format(f fmt.State, verb rune) {
 	reset, registered := a.CreditsResetAt.Format(time.RFC3339), a.RegisteredAt.Format(time.RFC3339)
 	switch {
 	case verb == 'v' && f.Flag('#'):
-		_, _ = fmt.Fprintf(f, "&alsoasked.Account{ID:%q, PlanType:%q, Credits:%d, PlanCredits:%d, "+
+		_, _ = fmt.Fprintf(f, "alsoasked.Account{ID:%q, PlanType:%q, Credits:%d, PlanCredits:%d, "+
 			"PayAsYouGoCredits:%d, CreditsResetAt:%q, RegisteredAt:%q}",
 			a.ID, string(a.PlanType), a.Credits, a.PlanCredits, a.PayAsYouGoCredits, reset, registered)
 	case f.Flag('+'):
-		_, _ = fmt.Fprintf(f, "&{ID:%s PlanType:%s Credits:%d PlanCredits:%d PayAsYouGoCredits:%d "+
+		_, _ = fmt.Fprintf(f, "{ID:%s PlanType:%s Credits:%d PlanCredits:%d PayAsYouGoCredits:%d "+
 			"CreditsResetAt:%s RegisteredAt:%s}",
 			a.ID, a.PlanType, a.Credits, a.PlanCredits, a.PayAsYouGoCredits, reset, registered)
 	default:
-		_, _ = fmt.Fprintf(f, "&{%s %s %d %d %d %s %s}",
+		_, _ = fmt.Fprintf(f, "{%s %s %d %d %d %s %s}",
 			a.ID, a.PlanType, a.Credits, a.PlanCredits, a.PayAsYouGoCredits, reset, registered)
 	}
 }

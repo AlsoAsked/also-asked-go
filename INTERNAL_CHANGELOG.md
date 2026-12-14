@@ -148,4 +148,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Fixed
 
+- `Account.Format` has a value receiver, so an `Account` value, a slice or struct holding one and `slog`'s text
+  handler print without the Email and Name too, not only a `*Account`. `LogValue` would close the JSON handler's
+  `json.Marshal` path as well, but the names check refuses an unlisted `Account.LogValue`, so it waits for a contract
+  change.
 - `SECURITY.md` writes the email address in angle brackets, as the Markdown lint asks.

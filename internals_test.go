@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -492,15 +493,26 @@ func TestNoErrorOrClientFormLeaksTheKey(t *testing.T) {
 // email or name.
 func TestAccountFormatsWithoutEmailOrName(t *testing.T) {
 	t.Parallel()
-	account := &Account{
+	account := Account{
 		ID: "acc1", Name: "Mantis Toboggan", Email: "mantis@example.com", PlanType: PlanTypePro, Credits: 110,
 		PlanCredits: 100, PayAsYouGoCredits: 10,
 	}
-	for _, form := range []string{"%v", "%+v", "%#v", "%s", "%d", "%x"} {
-		text := fmt.Sprintf(form, account)
-		if strings.Contains(text, "Mantis") || strings.Contains(text, "mantis@") || !strings.Contains(text, "acc1") {
-			t.Errorf("%s = %s", form, text)
+	var logged strings.Builder
+	slog.New(slog.NewTextHandler(&logged, nil)).Info("got", slog.Any("account", account), slog.Any("pointer", &account))
+	values := map[string]any{
+		"pointer": &account, "value": account, "slice": []Account{account}, "pointer slice": []*Account{&account},
+		"struct field": struct{ A Account }{account}, "map": map[string]Account{"a": account},
+	}
+	for name, value := range values {
+		for _, form := range []string{"%v", "%+v", "%#v", "%s", "%d", "%x"} {
+			text := fmt.Sprintf(form, value)
+			if strings.Contains(text, "Mantis") || strings.Contains(text, "mantis@") || !strings.Contains(text, "acc1") {
+				t.Errorf("%s %s = %s", name, form, text)
+			}
 		}
+	}
+	if text := logged.String(); strings.Contains(text, "Mantis") || strings.Contains(text, "mantis@") || !strings.Contains(text, "acc1") {
+		t.Errorf("slog text handler: %s", text)
 	}
 	var none *Account
 	if got := fmt.Sprintf("%v", none); got != "<nil>" {
