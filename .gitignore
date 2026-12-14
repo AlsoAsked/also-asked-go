@@ -6,3 +6,4 @@
 !.vale/styles/config/vocabularies/
 .rumdl_cache/
 /cover.out
+/.cache/

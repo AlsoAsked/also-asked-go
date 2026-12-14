@@ -55,8 +55,23 @@ run = [
 ]
 
 [tasks.test]
-description = "The tests with the race detector, the doc-comment check included"
+description = "The tests with the race detector, the doc-comment check and the in-process conformance scenarios included"
 run = "go test -race -count=1 ./..."
+
+[tasks.conformance]
+description = "Run the conformance scenarios and webhook vectors (ALSOASKED_PASSES picks the passes: in-process,wire by default, in-process,socket for the newest Go) and check the results file against the manifest"
+run = [
+  "rm -f .cache/conformance-results.json",
+  "ALSOASKED_PASSES=\"${ALSOASKED_PASSES:-in-process,wire}\" go test -race -count=1 -run '^TestConformance' .",
+  "ALSOASKED_PASSES=\"${ALSOASKED_PASSES:-in-process,wire}\" go run ./internal/cmd/checkresults",
+]
+
+[tasks.coverage]
+description = "The coverage floor: 90 % of statements overall and 100 % of the webhook, retry and error files, with the conformance scenarios of both passes included"
+run = [
+  'ALSOASKED_PASSES=in-process,socket go test -count=1 -covermode=atomic -coverpkg="$(go list ./... | grep -v /internal/ | paste -sd, -)" -coverprofile=cover.out ./...',
+  "go run ./internal/cmd/coverfloor cover.out",
+]
 
 [tasks.vuln]
 description = "govulncheck on the module (stdlib findings decide the README's minimum patch release)"
@@ -119,7 +134,7 @@ run = "python3 conformance/tools/snippets.py write --language go --target README
 
 [tasks.check]
 description = "Run every check CI runs on a push"
-depends = ["lint", "test", "vuln", "apidiff", "names", "examples"]
+depends = ["lint", "test", "vuln", "apidiff", "names", "examples", "conformance", "coverage"]
 
 [tasks.sync-shared]
 description = "Copy the shared blocks of mise.toml, .editorconfig and .gitattributes into this repo"

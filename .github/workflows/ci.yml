@@ -11,6 +11,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 # END template: top
+# BEGIN template: coverage-floor
+env:
+  COVERAGE_FLOOR: "90"
+  COVERAGE_CRITICAL_FLOOR: "100"
+# END template: coverage-floor
 jobs:
   # golangci-lint v2.15.0 is built with Go 1.27, so lint runs on the newest Go of the matrix (plan section 3).
   lint:
@@ -117,6 +122,18 @@ jobs:
       # END template: install-tools
       - name: Test with the race detector
         run: mise run test
+      - name: Set up Python for the mock server and the results check
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.11.18
+      # The in-process pass and the wire cases run in both cells; the socket pass only on the newest Go.
+      - name: Conformance scenarios and results check
+        env:
+          ALSOASKED_PASSES: ${{ matrix.go == '1.27' && 'in-process,socket' || 'in-process,wire' }}
+        run: mise run conformance
+      - name: Coverage floor
+        if: ${{ matrix.go == '1.27' }}
+        run: mise run coverage
   # Standard-library findings depend on the Go release, so govulncheck runs on the newest patch of both.
   vuln:
     name: govulncheck (Go ${{ matrix.go }})
