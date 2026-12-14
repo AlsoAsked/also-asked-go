@@ -338,6 +338,10 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   caller's context deadline ended the wait and nil when `WithWaitTimeout` did, and that a cancel during a wait gives
   ctx's own `context.Canceled`, never this error. The code is unchanged: it still returns whatever context error it
   holds, which is only ever the deadline's, and `waittimeout_test.go` keeps checking it.
+- The README, twelve examples and four `Example*` functions print a nil `Status` as "unknown", one pattern
+  everywhere (`status := "unknown"`, then the status when it is set, as `list_searches` did), where the
+  `if search.Status != nil` guard printed nothing. The expected outputs are identical; the README snippets are
+  refreshed with `mise run snippets`.
 
 ### Fixed
 

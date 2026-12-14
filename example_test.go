@@ -132,8 +132,12 @@ func ExampleClient_ListSearches() {
 		summary := &page.Results[index]
 		if summary.IsDeleted() {
 			fmt.Printf("%s: deleted\n", summary.ID)
-		} else if summary.Status != nil {
-			fmt.Printf("%s: %s\n", summary.ID, *summary.Status)
+		} else {
+			status := "unknown"
+			if summary.Status != nil {
+				status = string(*summary.Status)
+			}
+			fmt.Printf("%s: %s\n", summary.ID, status)
 		}
 	}
 	fmt.Printf("Page %d of %d searches\n", page.Page, page.Total)
@@ -152,9 +156,11 @@ func ExampleClient_GetSearch() {
 	if err != nil {
 		panic(err)
 	}
+	status := "unknown"
 	if search.Status != nil {
-		fmt.Println(search.ID, *search.Status)
+		status = string(*search.Status)
 	}
+	fmt.Println(search.ID, status)
 	for result := range search.ResultsDepthFirst() {
 		fmt.Println(result.Question)
 	}
@@ -207,9 +213,11 @@ func ExampleClient_StartSearch() {
 	if err != nil {
 		panic(err)
 	}
+	status := "unknown"
 	if search.Status != nil {
-		fmt.Println(search.ID, *search.Status, search.IsComplete())
+		status = string(*search.Status)
 	}
+	fmt.Println(search.ID, status, search.IsComplete())
 	// Output: 9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba pending false
 }
 
@@ -227,9 +235,11 @@ func ExampleClient_WaitForSearch() {
 	if err != nil {
 		panic(err)
 	}
+	status := "unknown"
 	if search.Status != nil {
-		fmt.Println(search.ID, *search.Status)
+		status = string(*search.Status)
 	}
+	fmt.Println(search.ID, status)
 	// Output: 9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba success
 }
 

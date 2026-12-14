@@ -30,8 +30,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	status := "unknown"
 	if search.Status != nil {
-		fmt.Printf("Search %s: %s\n", search.ID, *search.Status)
+		status = string(*search.Status)
 	}
+	fmt.Printf("Search %s: %s\n", search.ID, status)
 	// snippet:end
 }

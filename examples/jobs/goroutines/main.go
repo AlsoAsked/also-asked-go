@@ -55,9 +55,11 @@ func run(ctx context.Context, client *alsoasked.Client, queued searchJob) error 
 	if err != nil {
 		return err
 	}
+	status := "unknown"
 	if search.Status != nil {
-		fmt.Printf("%s: %s\n", search.ID, *search.Status)
+		status = string(*search.Status)
 	}
+	fmt.Printf("%s: %s\n", search.ID, status)
 	return nil
 }
 

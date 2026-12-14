@@ -44,8 +44,12 @@ func main() {
 			seen[summary.ID] = true
 			if summary.IsDeleted() {
 				fmt.Printf("%s: deleted\n", summary.ID)
-			} else if summary.Status != nil {
-				fmt.Printf("%s: %s\n", summary.ID, *summary.Status)
+			} else {
+				status := "unknown"
+				if summary.Status != nil {
+					status = string(*summary.Status)
+				}
+				fmt.Printf("%s: %s\n", summary.ID, status)
 			}
 		}
 		page = resumeAt

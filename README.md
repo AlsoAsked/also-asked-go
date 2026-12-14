@@ -112,9 +112,11 @@ search, err := client.PerformSearch(
 if err != nil {
 	log.Fatal(err)
 }
+status := "unknown"
 if search.Status != nil {
-	fmt.Printf("Search %s: %s\n", search.ID, *search.Status)
+	status = string(*search.Status)
 }
+fmt.Printf("Search %s: %s\n", search.ID, status)
 ```
 
 The options are the fields of `alsoasked.SearchOptions`. A field left at its zero value (`nil` for the pointers), or
@@ -149,9 +151,11 @@ search, err := client.WaitForSearch(ctx, pending.ID, alsoasked.WithWaitTimeout(2
 if err != nil {
 	log.Fatal(err)
 }
+status := "unknown"
 if search.Status != nil {
-	fmt.Printf("%s: %s\n", search.ID, *search.Status)
+	status = string(*search.Status)
 }
+fmt.Printf("%s: %s\n", search.ID, status)
 ```
 
 ## Webhooks
@@ -306,9 +310,11 @@ search, err := client.PerformSearch(context.Background(), terms, &alsoasked.Sear
 if err != nil {
 	log.Fatal(err)
 }
+status := "unknown"
 if search.Status != nil {
-	fmt.Printf("Search %s: %s\n", search.ID, *search.Status)
+	status = string(*search.Status)
 }
+fmt.Printf("Search %s: %s\n", search.ID, status)
 ```
 
 A key works for 24 hours, and the terms (in the same order) and the options must be the same each time. If you didn't
@@ -337,9 +343,11 @@ if unknown, ok := errors.AsType[*alsoasked.SearchOutcomeUnknownError](err); ok {
 if err != nil {
 	log.Fatal(err)
 }
+status := "unknown"
 if search.Status != nil {
-	fmt.Printf("Search %s: %s\n", search.ID, *search.Status)
+	status = string(*search.Status)
 }
+fmt.Printf("Search %s: %s\n", search.ID, status)
 ```
 
 [retry_loop](examples/core/retry_loop/main.go) does the same in your own retry loop, and
