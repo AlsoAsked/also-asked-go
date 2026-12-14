@@ -8,6 +8,20 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- Unit tests for the untyped and Cloudflare error messages, the retryable flag of each typed error, the webhook
+  error messages, a replayed POST's meta, a deleted replay and a poll's 429 sleep.
+- `VerifyWebhook` and `VerifyWebhookRequest` with the fixed check order, the v1 body normalisation and the body cap,
+  `alsoaskedtest.SignWebhookForTesting` and `SampleWebhookBody`. The sample body is a copy of the conformance
+  suite's `full-success-depth-3-v1.1.json` in `alsoaskedtest/sample-webhook-body.body`, because a module zip holds
+  no submodule files; a test compares the copy with the conformance file when the submodule is checked out. A test
+  runs the conformance webhook vectors through both forms, and skips with a message when the submodule is empty.
+- The client: configuration and its validation, the request loop over `net/http` with the retry policy (backoff,
+  `Retry-After`, the 409 budget, ambiguous POST attempts resent with `async` and the same key), per-attempt
+  time-to-headers and body-inactivity limits that never cut a body with a context deadline, `PerformSearch`,
+  `StartSearch`, `WaitForSearch`, `IterateSearches`, `GetAccount`, `ListSearches`, `GetSearch`, `DeleteSearch`, the
+  lenient decoders, the typed errors with their messages, and the internal seams (clock, sleep, randomness, keys) that
+  tests replace through `withSeams`. The unit tests run on virtual time with `testing/synctest` over a fake HTTP
+  stack, and against a loopback server.
 - A signature-only stub of the v1 surface: `Client` with `NewClient` and `NewClientFromEnv`, the client, request,
   wait and webhook options, `SearchOptions`, the models, the `Err...` sentinels and typed errors, `VerifyWebhook`,
   `VerifyWebhookRequest` and the `alsoaskedtest` package. Every body panics with "not implemented", except

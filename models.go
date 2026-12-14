@@ -51,6 +51,10 @@ type Search struct {
 	// Meta is the response metadata of the call that returned the search; nil on a
 	// search parsed from a webhook.
 	Meta *ResponseMeta `json:"-"`
+
+	// queriesSent is true when the API sent queries, which IsComplete reads for a
+	// status it doesn't know.
+	queriesSent bool
 }
 
 // IsComplete reports whether the search is complete: its status is success,
@@ -59,18 +63,44 @@ type Search struct {
 // [SearchStatusRunning] and [SearchStatusFetching] are never complete, even
 // with queries. A complete search can still hold failed queries.
 func (s *Search) IsComplete() bool {
-	panic(notImplemented)
+	if s.Status != nil {
+		switch *s.Status {
+		case SearchStatusSuccess, SearchStatusNoResults, SearchStatusError:
+			return true
+		case SearchStatusQueueing, SearchStatusPending, SearchStatusRunning, SearchStatusFetching:
+			return false
+		}
+	}
+	return s.queriesSent
 }
 
 // IsDeleted reports whether the search was deleted.
 func (s *Search) IsDeleted() bool {
-	panic(notImplemented)
+	return s.Deleted
 }
 
 // ResultsDepthFirst returns every result of every query in pre-order: each
 // question, then its children, so printing every question is one loop.
 func (s *Search) ResultsDepthFirst() iter.Seq[*Result] {
-	panic(notImplemented)
+	return func(yield func(*Result) bool) {
+		for i := range s.Queries {
+			if !walkResults(s.Queries[i].Results, yield) {
+				return
+			}
+		}
+	}
+}
+
+// walkResults yields results and their descendants in pre-order; it returns
+// false once yield does.
+func walkResults(results []Result, yield func(*Result) bool) bool {
+	for i := range results {
+		result := &results[i]
+		if !yield(result) || !walkResults(result.Results, yield) {
+			return false
+		}
+	}
+	return true
 }
 
 // SearchSummary is a search history item, as ListSearches and IterateSearches
@@ -110,7 +140,7 @@ type SearchSummary struct {
 // IsDeleted reports whether the search was deleted. IterateSearches yields
 // deleted searches too.
 func (s *SearchSummary) IsDeleted() bool {
-	panic(notImplemented)
+	return s.Deleted
 }
 
 // SearchPage is one page of the search history, newest first.
@@ -150,13 +180,15 @@ type Query struct {
 // IsSuccess reports whether the query's status is success. A successful query
 // can still have no results.
 func (q *Query) IsSuccess() bool {
-	panic(notImplemented)
+	return q.Status == QueryStatusSuccess
 }
 
 // ResultsDepthFirst returns the query's results in pre-order: each question,
 // then its children.
 func (q *Query) ResultsDepthFirst() iter.Seq[*Result] {
-	panic(notImplemented)
+	return func(yield func(*Result) bool) {
+		walkResults(q.Results, yield)
+	}
 }
 
 // Result is one question ("People also ask") and the questions found under it.
@@ -185,7 +217,9 @@ type Result struct {
 // ResultsDepthFirst returns this result's children and their descendants in
 // pre-order, without the result itself.
 func (r *Result) ResultsDepthFirst() iter.Seq[*Result] {
-	panic(notImplemented)
+	return func(yield func(*Result) bool) {
+		walkResults(r.Results, yield)
+	}
 }
 
 // Account is the account the API key belongs to. Its fmt forms leave out Email
@@ -218,7 +252,24 @@ type Account struct {
 // Format writes the account for the fmt verbs (%v, %+v, %#v and %s) without its
 // Email and Name.
 func (a *Account) Format(f fmt.State, verb rune) {
-	panic(notImplemented)
+	if a == nil {
+		_, _ = fmt.Fprint(f, "<nil>")
+		return
+	}
+	reset, registered := a.CreditsResetAt.Format(time.RFC3339), a.RegisteredAt.Format(time.RFC3339)
+	switch {
+	case verb == 'v' && f.Flag('#'):
+		_, _ = fmt.Fprintf(f, "&alsoasked.Account{ID:%q, PlanType:%q, Credits:%d, PlanCredits:%d, "+
+			"PayAsYouGoCredits:%d, CreditsResetAt:%q, RegisteredAt:%q}",
+			a.ID, string(a.PlanType), a.Credits, a.PlanCredits, a.PayAsYouGoCredits, reset, registered)
+	case f.Flag('+'):
+		_, _ = fmt.Fprintf(f, "&{ID:%s PlanType:%s Credits:%d PlanCredits:%d PayAsYouGoCredits:%d "+
+			"CreditsResetAt:%s RegisteredAt:%s}",
+			a.ID, a.PlanType, a.Credits, a.PlanCredits, a.PayAsYouGoCredits, reset, registered)
+	default:
+		_, _ = fmt.Fprintf(f, "&{%s %s %d %d %d %s %s}",
+			a.ID, a.PlanType, a.Credits, a.PlanCredits, a.PayAsYouGoCredits, reset, registered)
+	}
 }
 
 // Coordinates are a latitude and longitude in degrees. As a search input they
