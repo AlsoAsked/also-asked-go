@@ -44,6 +44,9 @@ const (
 func VerifyWebhook(
 	rawBody []byte, headers http.Header, signingKey string, opts ...WebhookOption,
 ) (*WebhookEvent, error) {
+	if err := validateSigningKey(signingKey); err != nil {
+		return nil, err
+	}
 	return verifyBytes(rawBody, headers, signingKey, applyWebhookOptions(opts))
 }
 
@@ -114,11 +117,9 @@ func readCapped(r *http.Request, limit int64) ([]byte, error) {
 	return body, nil
 }
 
-// verifyBytes runs the checks of VerifyWebhook in their fixed order.
+// verifyBytes runs the checks of VerifyWebhook, after its signing key check, in
+// their fixed order.
 func verifyBytes(rawBody []byte, headers http.Header, signingKey string, settings webhookSettings) (*WebhookEvent, error) {
-	if err := validateSigningKey(signingKey); err != nil {
-		return nil, err
-	}
 	timestamp, hasTimestamp := webhookHeader(headers, timestampHeader)
 	signature, hasSignature := webhookHeader(headers, signatureHeader)
 	switch {

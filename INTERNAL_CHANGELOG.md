@@ -93,6 +93,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- `allDigits` is the one digit check (`onlyDigits` is gone), `wait` keeps one `firstGet` flag where `first` always
+  matched it, and `VerifyWebhook` and `VerifyWebhookRequest` each check the signing key once, before `verifyBytes`.
 - Every search path is built by one `searchPath`, which percent-encodes the ID, so `GetSearch`, `DeleteSearch`, the
   DELETE's confirming GET and the polls no longer build it four ways.
 - The development history moved from `CHANGELOG.md` to this file. `CHANGELOG.md` now lists only the changes users of the SDK need to know about, starting with "Initial release".

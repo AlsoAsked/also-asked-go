@@ -228,21 +228,15 @@ func (c *Client) wait(
 	ctx context.Context, searchID string, state *searchState, waitBound *bound, pollFirstAtOnce bool,
 ) (*Search, error) {
 	pollIndex := 0
-	first := pollFirstAtOnce
 	// The first GET of WaitForSearch isn't capped by the wait timeout, so a zero wait timeout still reads one search.
 	firstGet := pollFirstAtOnce
 	for {
-		gap := time.Duration(0)
-		if first {
-			first = false
-		} else {
-			gap = pollInterval
+		if !firstGet {
+			gap := pollInterval
 			if pollIndex < len(pollGaps) {
 				gap = pollGaps[pollIndex]
 			}
 			pollIndex++
-		}
-		if !firstGet {
 			if err := c.pollGap(ctx, searchID, state, waitBound, gap); err != nil {
 				return nil, err
 			}
