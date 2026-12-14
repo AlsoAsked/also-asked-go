@@ -8,6 +8,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- Unit tests for the untyped and Cloudflare error messages, the retryable flag of each typed error, the webhook
+  error messages, a replayed POST's meta, a deleted replay and a poll's 429 sleep.
 - `VerifyWebhook` and `VerifyWebhookRequest` with the fixed check order, the v1 body normalisation and the body cap,
   `alsoaskedtest.SignWebhookForTesting` and `SampleWebhookBody`. The sample body is a copy of the conformance
   suite's `full-success-depth-3-v1.1.json` in `alsoaskedtest/sample-webhook-body.body`, because a module zip holds
