@@ -1,4 +1,4 @@
-package alsoasked
+package alsoasked_test
 
 import (
 	"bytes"
@@ -15,22 +15,34 @@ import (
 	"time"
 )
 
-// cfLookupEnv reads an environment variable of the runner (ALSOASKED_PASSES
+// lookupEnv reads an environment variable of the runner (ALSOASKED_PASSES
 // and the like), never the API key. It is the one place the tests read the
 // environment.
-func cfLookupEnv(name string) string {
+func lookupEnv(name string) string {
 	return os.Getenv(name) //nolint:forbidigo // The runner's own settings; the SDK reads ALSOASKED_API_KEY only in env.go.
 }
 
-// cfPause waits in real time.
-func cfPause(d time.Duration) {
+// pause waits in real time.
+func pause(d time.Duration) {
 	timer := time.NewTimer(d)
 	<-timer.C
 }
 
-// cfMockServer is the conformance repository's mock server, started once per
+// sessionServer is what a socket-pass run needs of the server that answers
+// its scenario: the mock server, or the httptest server of the extra pass.
+type sessionServer interface {
+	createSession(scenario, caseName string, timeScale float64) (jsonObject, error)
+	verdict(id string) (jsonObject, error)
+	forget(id string)
+	connects(reset bool) ([]any, error)
+	// bind gives the session the resolver of the run's $ref bindings, which
+	// the mock server resolves from the requests it saw.
+	bind(id string, resolve func(ref string) (any, bool))
+}
+
+// mockServer is the conformance repository's mock server, started once per
 // test process on a loopback port.
-type cfMockServer struct {
+type mockServer struct {
 	cmd    *exec.Cmd
 	dir    string
 	base   string
@@ -38,16 +50,19 @@ type cfMockServer struct {
 	stderr *bytes.Buffer
 }
 
-// cfNewControlClient is the HTTP client of the control routes; it never uses
+// bind does nothing: the mock server resolves bindings itself.
+func (*mockServer) bind(string, func(string) (any, bool)) {}
+
+// newControlClient is the HTTP client of the control routes; it never uses
 // a proxy.
-func cfNewControlClient() *http.Client {
+func newControlClient() *http.Client {
 	return &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{}}
 }
 
-// cfStartMockServer starts mock/server.py with the Python of
+// startMockServer starts mock/server.py with the Python of
 // ALSOASKED_MOCK_PYTHON or python3, on a free loopback port.
-func cfStartMockServer() (*cfMockServer, error) {
-	python := cfLookupEnv("ALSOASKED_MOCK_PYTHON")
+func startMockServer() (*mockServer, error) {
+	python := lookupEnv("ALSOASKED_MOCK_PYTHON")
 	if python == "" {
 		python = "python3"
 	}
@@ -59,10 +74,10 @@ func cfStartMockServer() (*cfMockServer, error) {
 		return nil, fmt.Errorf("create the mock server's directory: %w", err)
 	}
 	portFile := filepath.Join(dir, "port")
-	server := &cfMockServer{dir: dir, stderr: &bytes.Buffer{}}
+	server := &mockServer{dir: dir, stderr: &bytes.Buffer{}}
 	// -I -S keeps the server to the standard library, as CI runs it.
 	server.cmd = exec.CommandContext(context.Background(), python, "-I", "-S", //nolint:gosec // The Python of the runner's settings.
-		filepath.Join(cfConformanceDir, "mock", "server.py"), "--port", "0", "--port-file", portFile)
+		filepath.Join(conformanceDir, "mock", "server.py"), "--port", "0", "--port-file", portFile)
 	server.cmd.Stderr = server.stderr
 	if err := server.cmd.Start(); err != nil {
 		_ = os.RemoveAll(dir)
@@ -73,7 +88,7 @@ func cfStartMockServer() (*cfMockServer, error) {
 	for range 750 {
 		if data, readErr := os.ReadFile(portFile); readErr == nil && strings.TrimSpace(string(data)) != "" { //nolint:gosec // The server's own port file.
 			server.base = "http://127.0.0.1:" + strings.TrimSpace(string(data))
-			server.client = cfNewControlClient()
+			server.client = newControlClient()
 			return server, nil
 		}
 		select {
@@ -85,7 +100,7 @@ func cfStartMockServer() (*cfMockServer, error) {
 			}
 			return nil, fmt.Errorf("the mock server exited before it listened (%s): %s", status, server.stderr.String())
 		default:
-			cfPause(20 * time.Millisecond)
+			pause(20 * time.Millisecond)
 		}
 	}
 	server.stop()
@@ -93,7 +108,7 @@ func cfStartMockServer() (*cfMockServer, error) {
 }
 
 // stop kills the server and removes its directory.
-func (m *cfMockServer) stop() {
+func (m *mockServer) stop() {
 	if m == nil {
 		return
 	}
@@ -107,7 +122,7 @@ func (m *cfMockServer) stop() {
 }
 
 // request calls a control route and decodes its JSON answer.
-func (m *cfMockServer) request(method, path string, body any) (cfJSONObject, error) {
+func (m *mockServer) request(method, path string, body any) (jsonObject, error) {
 	var reader io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -130,17 +145,17 @@ func (m *cfMockServer) request(method, path string, body any) (cfJSONObject, err
 	if err != nil {
 		return nil, fmt.Errorf("read the answer of %s: %w", path, err)
 	}
-	decoded, err := cfDecodeJSON(data)
+	decoded, err := decodeJSON(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s answered %d: %w", method, path, response.StatusCode, err)
 	}
-	return cfAsObject(decoded), nil
+	return asObject(decoded), nil
 }
 
 // createSession opens a session for a scenario and a case; timeScale scales
 // the server's real sleeps.
-func (m *cfMockServer) createSession(scenario, caseName string, timeScale float64) (cfJSONObject, error) {
-	body := cfJSONObject{"scenario": scenario, "case": nil, "timeScale": timeScale}
+func (m *mockServer) createSession(scenario, caseName string, timeScale float64) (jsonObject, error) {
+	body := jsonObject{"scenario": scenario, "case": nil, "timeScale": timeScale}
 	if caseName != "" {
 		body["case"] = caseName
 	}
@@ -148,25 +163,25 @@ func (m *cfMockServer) createSession(scenario, caseName string, timeScale float6
 	if err != nil {
 		return nil, err
 	}
-	if cfAsString(session["id"]) == "" {
-		return nil, fmt.Errorf("the mock server refused the session: %s", cfShow(session))
+	if asString(session["id"]) == "" {
+		return nil, fmt.Errorf("the mock server refused the session: %s", show(session))
 	}
 	return session, nil
 }
 
 // verdict is the server's verdict on a session.
-func (m *cfMockServer) verdict(id string) (cfJSONObject, error) {
+func (m *mockServer) verdict(id string) (jsonObject, error) {
 	return m.request(http.MethodGet, "/_mock/sessions/"+id, nil)
 }
 
 // forget deletes a session.
-func (m *cfMockServer) forget(id string) {
+func (m *mockServer) forget(id string) {
 	_, _ = m.request(http.MethodDelete, "/_mock/sessions/"+id, nil)
 }
 
 // connects lists the CONNECT lines the proxy case recorded, and clears them
 // first when asked.
-func (m *cfMockServer) connects(reset bool) ([]any, error) {
+func (m *mockServer) connects(reset bool) ([]any, error) {
 	method := http.MethodGet
 	if reset {
 		method = http.MethodDelete
@@ -175,5 +190,5 @@ func (m *cfMockServer) connects(reset bool) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return cfAsList(answer["connects"]), nil
+	return asList(answer["connects"]), nil
 }

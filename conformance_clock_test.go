@@ -1,4 +1,4 @@
-package alsoasked
+package alsoasked_test
 
 import (
 	"context"
@@ -7,50 +7,50 @@ import (
 	"time"
 )
 
-// cfManualTimer is a timer of the manual clock.
-type cfManualTimer struct {
+// manualTimer is a timer of the manual clock.
+type manualTimer struct {
 	id   int
 	due  time.Duration
 	call func()
 }
 
-// cfManualClock is the virtual clock of the socket pass: the SDK's clock and
+// manualClock is the virtual clock of the socket pass: the SDK's clock and
 // sleep seams advance it at once, so no scenario waits in real time, while
 // the HTTP stack and the mock server run in real time.
-type cfManualClock struct {
+type manualClock struct {
 	mu      sync.Mutex
 	start   time.Time
 	mono    time.Duration
 	overrun time.Duration
-	timers  []*cfManualTimer
+	timers  []*manualTimer
 	nextID  int
 }
 
-// cfNewManualClock starts a clock at the scenario's start, with timer slack.
-func cfNewManualClock(start time.Time, overrun time.Duration) *cfManualClock {
-	return &cfManualClock{start: start, overrun: overrun}
+// newManualClock starts a clock at the scenario's start, with timer slack.
+func newManualClock(start time.Time, overrun time.Duration) *manualClock {
+	return &manualClock{start: start, overrun: overrun}
 }
 
 // now is the virtual wall clock.
-func (c *cfManualClock) now() time.Time {
+func (c *manualClock) now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.start.Add(c.mono)
 }
 
 // elapsed is the virtual time since the clock started.
-func (c *cfManualClock) elapsed() time.Duration {
+func (c *manualClock) elapsed() time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.mono
 }
 
 // afterFunc runs call once the clock passes d from now; stop cancels it.
-func (c *cfManualClock) afterFunc(d time.Duration, call func()) (stop func()) {
+func (c *manualClock) afterFunc(d time.Duration, call func()) (stop func()) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.nextID++
-	timer := &cfManualTimer{id: c.nextID, due: c.mono + max(d, 0), call: call}
+	timer := &manualTimer{id: c.nextID, due: c.mono + max(d, 0), call: call}
 	c.timers = append(c.timers, timer)
 	return func() {
 		c.mu.Lock()
@@ -66,7 +66,7 @@ func (c *cfManualClock) afterFunc(d time.Duration, call func()) (stop func()) {
 
 // sleep advances the clock by d, plus the timer slack for a positive sleep.
 // A sleep cut by a context that ends at a bound returns at the bound.
-func (c *cfManualClock) sleep(ctx context.Context, d time.Duration) error {
+func (c *manualClock) sleep(ctx context.Context, d time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("conformance: %w", err)
 	}
@@ -82,10 +82,10 @@ func (c *cfManualClock) sleep(ctx context.Context, d time.Duration) error {
 
 // advanceTo runs the timers due by target in order and moves the clock
 // there, stopping at once when ctx ends.
-func (c *cfManualClock) advanceTo(ctx context.Context, target time.Duration) error {
+func (c *manualClock) advanceTo(ctx context.Context, target time.Duration) error {
 	for {
 		c.mu.Lock()
-		var next *cfManualTimer
+		var next *manualTimer
 		for _, timer := range c.timers {
 			if timer.due <= target && (next == nil || timer.due < next.due || (timer.due == next.due && timer.id < next.id)) {
 				next = timer
@@ -94,7 +94,7 @@ func (c *cfManualClock) advanceTo(ctx context.Context, target time.Duration) err
 		if next == nil {
 			c.mono = max(c.mono, target)
 			c.mu.Unlock()
-			return cfCtxErr(ctx)
+			return ctxErr(ctx)
 		}
 		for index, timer := range c.timers {
 			if timer.id == next.id {
@@ -111,7 +111,7 @@ func (c *cfManualClock) advanceTo(ctx context.Context, target time.Duration) err
 	}
 }
 
-func cfCtxErr(ctx context.Context) error {
+func ctxErr(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("conformance: %w", err)
 	}

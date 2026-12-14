@@ -1,4 +1,4 @@
-package alsoasked
+package alsoasked_test
 
 import (
 	"context"
@@ -13,20 +13,20 @@ import (
 	"time"
 )
 
-// cfSelfScenario builds a scenario from JSON text for the tests of the
+// selfScenario builds a scenario from JSON text for the tests of the
 // runner itself.
-func cfSelfScenario(t *testing.T, text string) cfJSONObject {
+func selfScenario(t *testing.T, text string) jsonObject {
 	t.Helper()
-	value, err := cfDecodeJSON([]byte(text))
+	value, err := decodeJSON([]byte(text))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cfAsObject(value)
+	return asObject(value)
 }
 
-// cfAccountExchange is a GET /account exchange whose request expectations the
+// accountExchange is a GET /account exchange whose request expectations the
 // SDK's default request meets.
-const cfAccountExchange = `{
+const accountExchange = `{
   "id": "x1", "step": "s1",
   "request": {"method": "GET", "path": "/account", "query": {}, "body": null,
     "headers": {"required": {"Accept": "application/json", "X-Api-Key": "$apiKey",
@@ -35,8 +35,8 @@ const cfAccountExchange = `{
   "reply": {"status": 200, "headers": [["Content-Type", "application/json"]], "body": {"json": {"id": "a"}}}
 }`
 
-// cfSelfRequest builds the request an SDK sends for GET /account.
-func cfSelfRequest(ctx context.Context, t *testing.T) *http.Request {
+// selfRequest builds the request an SDK sends for GET /account.
+func selfRequest(ctx context.Context, t *testing.T) *http.Request {
 	t.Helper()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1/s/self/v1.1/account", http.NoBody)
 	if err != nil {
@@ -44,23 +44,23 @@ func cfSelfRequest(ctx context.Context, t *testing.T) *http.Request {
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "also-asked-go/0.0.0 (go/1.27)")
-	req.Header.Set("X-Api-Key", cfSandboxKey)
+	req.Header.Set("X-Api-Key", sandboxKey)
 	return req
 }
 
-// cfSelfTransport builds a transport over exchanges.
-func cfSelfTransport(t *testing.T, exchanges string) *cfScriptedTransport {
+// selfTransport builds a transport over exchanges.
+func selfTransport(t *testing.T, exchanges string) *scriptedTransport {
 	t.Helper()
-	scenario := cfSelfScenario(t, `{"clock": {"start": "2026-12-01T12:00:00Z", "serverOffset": 0}, "exchanges": [`+exchanges+`]}`)
-	transport, err := cfNewScriptedTransport(scenario, "/s/self/v1.1", cfSandboxKey, time.Now())
+	scenario := selfScenario(t, `{"clock": {"start": "2026-12-01T12:00:00Z", "serverOffset": 0}, "exchanges": [`+exchanges+`]}`)
+	transport, err := newScriptedTransport(scenario, "/s/self/v1.1", sandboxKey, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	return transport
 }
 
-// cfSelfSend sends a request through the transport and drops the response.
-func cfSelfSend(t *testing.T, transport *cfScriptedTransport, req *http.Request) {
+// selfSend sends a request through the transport and drops the response.
+func selfSend(t *testing.T, transport *scriptedTransport, req *http.Request) {
 	t.Helper()
 	response, err := transport.RoundTrip(req)
 	if err != nil {
@@ -74,15 +74,15 @@ func cfSelfSend(t *testing.T, transport *cfScriptedTransport, req *http.Request)
 func TestRunnerTransportAnswersAndChecks(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		if err := cfWaitFor(t.Context(), time.Until(time.Unix(cfDefaultClockStart, 0))); err != nil {
+		if err := waitFor(t.Context(), time.Until(time.Unix(defaultClockStart, 0))); err != nil {
 			t.Fatal(err)
 		}
-		transport := cfSelfTransport(t, cfAccountExchange)
-		response, err := transport.RoundTrip(cfSelfRequest(t.Context(), t))
+		transport := selfTransport(t, accountExchange)
+		response, err := transport.RoundTrip(selfRequest(t.Context(), t))
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, err := cfBodyOf(response)
+		body, err := bodyOf(response)
 		if err != nil || string(body) != `{"id":"a"}` {
 			t.Fatalf("body %q, %v", body, err)
 		}
@@ -117,10 +117,10 @@ func TestRunnerTransportFindsEachProblem(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				transport := cfSelfTransport(t, cfAccountExchange)
-				req := cfSelfRequest(t.Context(), t)
+				transport := selfTransport(t, accountExchange)
+				req := selfRequest(t.Context(), t)
 				test.change(req)
-				cfSelfSend(t, transport, req)
+				selfSend(t, transport, req)
 				problems := transport.problems()
 				if len(problems) == 0 || !strings.HasPrefix(problems[0], test.want) {
 					t.Errorf("problems = %v, want one that opens with %q", problems, test.want)
@@ -135,7 +135,7 @@ func TestRunnerTransportFindsEachProblem(t *testing.T) {
 func TestRunnerTransportReportsUnexpectedAndUnconsumed(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		transport := cfSelfTransport(t, cfAccountExchange)
+		transport := selfTransport(t, accountExchange)
 		if got := transport.remaining(); got != 1 {
 			t.Fatalf("remaining = %d", got)
 		}
@@ -144,7 +144,7 @@ func TestRunnerTransportReportsUnexpectedAndUnconsumed(t *testing.T) {
 			t.Errorf("problems = %q", problems)
 		}
 		for range 2 {
-			cfSelfSend(t, transport, cfSelfRequest(t.Context(), t))
+			selfSend(t, transport, selfRequest(t.Context(), t))
 		}
 		if problems := strings.Join(transport.problems(), "|"); !strings.Contains(problems, "unexpected request GET /s/self/v1.1/account") {
 			t.Errorf("problems = %q", problems)
@@ -152,17 +152,17 @@ func TestRunnerTransportReportsUnexpectedAndUnconsumed(t *testing.T) {
 	})
 }
 
-// cfFaultReply is the account exchange with extra reply fields.
-func cfFaultReply(extra string) string {
-	return strings.Replace(cfAccountExchange, `"reply": {"status": 200,`, `"reply": {`+extra+`"status": 200,`, 1)
+// faultReply is the account exchange with extra reply fields.
+func faultReply(extra string) string {
+	return strings.Replace(accountExchange, `"reply": {"status": 200,`, `"reply": {`+extra+`"status": 200,`, 1)
 }
 
 // TestRunnerTransportResetsTheConnection proves the reset faults.
 func TestRunnerTransportResetsTheConnection(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		transport := cfSelfTransport(t, cfFaultReply(`"fault": "reset-after-write",`))
-		response, err := transport.RoundTrip(cfSelfRequest(t.Context(), t))
+		transport := selfTransport(t, faultReply(`"fault": "reset-after-write",`))
+		response, err := transport.RoundTrip(selfRequest(t.Context(), t))
 		if err == nil {
 			_ = response.Body.Close()
 		}
@@ -177,11 +177,11 @@ func TestRunnerTransportResetsTheConnection(t *testing.T) {
 func TestRunnerTransportTimesOutWhenTheSDKCancels(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		transport := cfSelfTransport(t, cfFaultReply(`"fault": "timeout",`))
+		transport := selfTransport(t, faultReply(`"fault": "timeout",`))
 		ctx, cancel := context.WithCancel(t.Context())
 		time.AfterFunc(30*time.Second, cancel)
 		start := time.Now()
-		response, err := transport.RoundTrip(cfSelfRequest(ctx, t))
+		response, err := transport.RoundTrip(selfRequest(ctx, t))
 		if err == nil {
 			_ = response.Body.Close()
 		}
@@ -195,9 +195,9 @@ func TestRunnerTransportTimesOutWhenTheSDKCancels(t *testing.T) {
 func TestRunnerTransportDelaysTheHeaders(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		transport := cfSelfTransport(t, cfFaultReply(`"delayHeaders": 2,`))
+		transport := selfTransport(t, faultReply(`"delayHeaders": 2,`))
 		start := time.Now()
-		cfSelfSend(t, transport, cfSelfRequest(t.Context(), t))
+		selfSend(t, transport, selfRequest(t.Context(), t))
 		if time.Since(start) != 2*time.Second {
 			t.Errorf("the headers took %v", time.Since(start))
 		}
@@ -208,12 +208,12 @@ func TestRunnerTransportDelaysTheHeaders(t *testing.T) {
 func TestRunnerTransportTruncatesTheBody(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		transport := cfSelfTransport(t, cfFaultReply(`"fault": "truncated-body",`))
-		response, err := transport.RoundTrip(cfSelfRequest(t.Context(), t))
+		transport := selfTransport(t, faultReply(`"fault": "truncated-body",`))
+		response, err := transport.RoundTrip(selfRequest(t.Context(), t))
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, err := cfBodyOf(response)
+		body, err := bodyOf(response)
 		if !errors.Is(err, io.ErrUnexpectedEOF) || len(body) != len(`{"id":"a"}`)/2 {
 			t.Errorf("body %q, %v", body, err)
 		}
@@ -224,15 +224,15 @@ func TestRunnerTransportTruncatesTheBody(t *testing.T) {
 func TestRunnerTransportPausesTheBody(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		transport := cfSelfTransport(t, cfFaultReply(`"bodyGap": 5,`))
+		transport := selfTransport(t, faultReply(`"bodyGap": 5,`))
 		ctx, cancel := context.WithCancel(t.Context())
 		time.AfterFunc(2*time.Second, cancel)
-		response, err := transport.RoundTrip(cfSelfRequest(ctx, t))
+		response, err := transport.RoundTrip(selfRequest(ctx, t))
 		if err != nil {
 			t.Fatal(err)
 		}
 		start := time.Now()
-		_, err = cfBodyOf(response)
+		_, err = bodyOf(response)
 		if !errors.Is(err, context.Canceled) || time.Since(start) != 2*time.Second {
 			t.Errorf("err = %v after %v", err, time.Since(start))
 		}
@@ -253,7 +253,7 @@ func TestRunnerTransportLanes(t *testing.T) {
 		exchange("b1", 2, "POST", "/search"), exchange("b2", 2, "GET", "/search/bbb"),
 	}, ",")
 	synctest.Test(t, func(t *testing.T) {
-		transport := cfSelfTransport(t, script)
+		transport := selfTransport(t, script)
 		send := func(method, path, key string) {
 			req, err := http.NewRequestWithContext(t.Context(), method, "http://127.0.0.1/s/self/v1.1"+path, http.NoBody)
 			if err != nil {
@@ -262,7 +262,7 @@ func TestRunnerTransportLanes(t *testing.T) {
 			if key != "" {
 				req.Header.Set("Idempotency-Key", key)
 			}
-			cfSelfSend(t, transport, req)
+			selfSend(t, transport, req)
 		}
 		send("POST", "/search", "k1")
 		send("POST", "/search", "k2")
@@ -283,7 +283,7 @@ func TestRunnerJSONEqualFollowsTheRequestTypes(t *testing.T) {
 	t.Parallel()
 	types := map[string]string{"/depth": "integer", "/latitude": "number"}
 	parse := func(text string) any {
-		value, err := cfDecodeJSON([]byte(text))
+		value, err := decodeJSON([]byte(text))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -302,8 +302,8 @@ func TestRunnerJSONEqualFollowsTheRequestTypes(t *testing.T) {
 		{`{"a": 1, "b": 2}`, `{"a": 1}`, false},
 	}
 	for _, test := range cases {
-		if got := cfJSONEqual(parse(test.actual), parse(test.expected), "", types); got != test.want {
-			t.Errorf("cfJSONEqual(%s, %s) = %v", test.actual, test.expected, got)
+		if got := jsonEqual(parse(test.actual), parse(test.expected), "", types); got != test.want {
+			t.Errorf("jsonEqual(%s, %s) = %v", test.actual, test.expected, got)
 		}
 	}
 }
@@ -313,7 +313,7 @@ func TestRunnerJSONEqualFollowsTheRequestTypes(t *testing.T) {
 // the timer slack adds to a positive sleep.
 func TestRunnerManualClock(t *testing.T) {
 	t.Parallel()
-	clock := cfNewManualClock(time.Unix(cfDefaultClockStart, 0), 500*time.Millisecond)
+	clock := newManualClock(time.Unix(defaultClockStart, 0), 500*time.Millisecond)
 	var fired []string
 	clock.afterFunc(2*time.Second, func() { fired = append(fired, "two") })
 	clock.afterFunc(time.Second, func() { fired = append(fired, "one") })
@@ -340,14 +340,14 @@ func TestRunnerManualClock(t *testing.T) {
 // Duration conversion.
 func TestRunnerDurationsUseTheRunnersOwnArithmetic(t *testing.T) {
 	t.Parallel()
-	duration, ok := cfDurationArg(cfSelfScenario(t, `{"seconds": 7.5}`))
+	duration, ok := durationArg(selfScenario(t, `{"seconds": 7.5}`))
 	if !ok || duration != 7500*time.Millisecond {
 		t.Errorf("7.5 s = %v, %v", duration, ok)
 	}
-	if got := cfRfc3339(time.Unix(cfDefaultClockStart, 125_999_999)); got != "2026-12-01T12:00:00.125Z" {
-		t.Errorf("cfRfc3339 = %s", got)
+	if got := rfc3339(time.Unix(defaultClockStart, 125_999_999)); got != "2026-12-01T12:00:00.125Z" {
+		t.Errorf("rfc3339 = %s", got)
 	}
-	if got := cfRfc3339(time.Unix(cfDefaultClockStart, 500_000_000)); got != "2026-12-01T12:00:00.5Z" {
-		t.Errorf("cfRfc3339 = %s", got)
+	if got := rfc3339(time.Unix(defaultClockStart, 500_000_000)); got != "2026-12-01T12:00:00.5Z" {
+		t.Errorf("rfc3339 = %s", got)
 	}
 }

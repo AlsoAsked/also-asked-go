@@ -13,6 +13,19 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 - The release workflow runs the `gh` of `mise.lock` (the shared `install-gh` block) and the release notes carry the
   module's `h1:` hash (`GO_SUM`, set from `same_bytes.py go`), both from contract-v1.3.4. `conformance-skips.json` is
   empty now: the empty idempotency key moved to `requests/empty-idempotency-key`, which Go doesn't run.
+- The `fuzz` mise task, which fuzzes each of the four targets for 30 seconds, and a step for it in the Go 1.27 cell of
+  the `test` job. `FuzzVerifyWebhook` is split in two: `FuzzVerifyWebhookInputs` gives the verifier arbitrary headers,
+  keys and bodies and expects an event or a typed error; `FuzzVerifyWebhookSigned` fixes a valid key and fuzzes the
+  body and the timestamp offset, so a body signed within the tolerance is never refused and one outside it is
+  refused for its time alone.
+- `conformance_httptest_test.go`: `TestConformanceThroughAnHTTPTestServer`, an extra pass in every matrix cell with no
+  Python: a Go `httptest.Server` whose handler is the in-process matcher serves the exchanges of each scenario that
+  the socket pass runs (faults by hijacking and closing the connection, a manual clock for the seams), and the
+  runner's usual checks read its verdict. It is not reported in the results file.
+- `idempotency_key_test.go`: a table test of steps s2 to s9 of `requests/malformed-idempotency-key` (256 characters,
+  space, double quote, comma, backslash, trailing newline, tab, non-ASCII) on `PerformSearch` and `StartSearch`: each
+  is an `*InvalidArgumentError` naming `IdempotencyKey` and sends no request; a second test records that the empty
+  key of step s1, which `conformance-skips.json` skips, means "generate one" in Go.
 - The `conformance` and `coverage` mise tasks, now part of `check`, and the tools behind them:
   `internal/cmd/checkresults` compares `.cache/conformance-results.json` with the manifest through
   `conformance/tools/check_results.py`, taking the SDK version from `version.go` and the contract tag from the
@@ -101,6 +114,17 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 - The conformance submodule moves from contract-v1.3.2 to the contract-v1.3.4 tag (v1.3.3 added the scenario that
   `StartSearch` has no wait bound, and its pin had no entry; v1.3.4 splits the empty idempotency key out of
   `requests/malformed-idempotency-key`, so Go's skip is gone).
+- The lint configuration no longer hides revive's `unused-parameter` and `unused-receiver` checks (the stub
+  exclusion is gone); `unused-parameter` allows the reserved `opts` parameters, and the three unused receivers it
+  found are unnamed or turned into functions.
+- A plain `go test` without the conformance directory now passes and writes no results file: `TestMain` writes
+  `.cache/conformance-results.json` only when a scenario result was recorded or `ALSOASKED_PASSES` or
+  `ALSOASKED_RESULTS` is set, and skips the write when the contract is unreadable outside CI. The `nofixtures` mise
+  task, run by the `test` jobs and by `check`, runs `go test` on a copy of the tracked files without `conformance/`
+  and expects exit 0 and no `.cache`, and expects the missing-fixtures test to fail under `CI=true`.
+- The conformance runner moves to the external test package `alsoasked_test` and drops its `cf` name prefix: it uses
+  only exported names, and the test-only exports it needs (`SeamOptions`, `WebhookNowOptions`, `ClientBaseURL`,
+  `ResolvedDefaults`, `SDKVersion`) live in `export_test.go`, which replaces `conformance_adapter_test.go`.
 - The development history moved from `CHANGELOG.md` to this file. `CHANGELOG.md` now lists only the changes users of the SDK need to know about, starting with "Initial release".
 - The conformance submodule moves to 234d219, the commit the contract-v1.0.0 tag will name.
 - The conformance submodule moves to b29858b, whose names table lists the stub's names, so the names check reports

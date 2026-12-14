@@ -140,6 +140,9 @@ linters:
         - name: import-shadowing
         - name: comment-spacings
         - name: unused-parameter
+          arguments:
+            # The request options are reserved: no option exists yet (client.go).
+            - allowRegex: "^opts$"
         - name: unused-receiver
         - name: early-return
         - name: indent-error-flow
@@ -167,10 +170,6 @@ linters:
     generated: disable
     presets: [std-error-handling]
     rules:
-      # Signature-only stub: every body panics, so no parameter or receiver is used yet. Remove this rule with the
-      # first real body.
-      - linters: [revive]
-        text: "^(unused-parameter|unused-receiver):"
       # The command-line tools under internal/cmd report failure through their exit status.
       - path: ^internal/cmd/
         linters: [forbidigo]

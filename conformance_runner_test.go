@@ -1,4 +1,4 @@
-package alsoasked
+package alsoasked_test
 
 import (
 	"context"
@@ -8,11 +8,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	alsoasked "github.com/AlsoAsked/also-asked-go"
 )
 
-// cfSequence returns a function that gives the values in order and repeats
+// sequence returns a function that gives the values in order and repeats
 // the last.
-func cfSequence(values []float64) func() float64 {
+func sequence(values []float64) func() float64 {
 	var mu sync.Mutex
 	index := 0
 	return func() float64 {
@@ -27,23 +29,23 @@ func cfSequence(values []float64) func() float64 {
 	}
 }
 
-// cfKeySeam gives the scenario's keys in order and records a request for
+// keySeam gives the scenario's keys in order and records a request for
 // more.
-type cfKeySeam struct {
+type keySeam struct {
 	mu     sync.Mutex
 	keys   []string
 	asked  int
 	custom bool
 }
 
-func cfNewKeySeam(scenario cfJSONObject) *cfKeySeam {
+func newKeySeam(scenario jsonObject) *keySeam {
 	if _, ok := scenario["keys"]; !ok {
-		return &cfKeySeam{}
+		return &keySeam{}
 	}
-	return &cfKeySeam{keys: cfAsStrings(scenario["keys"]), custom: true}
+	return &keySeam{keys: asStrings(scenario["keys"]), custom: true}
 }
 
-func (k *cfKeySeam) next() string {
+func (k *keySeam) next() string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.asked++
@@ -53,7 +55,7 @@ func (k *cfKeySeam) next() string {
 	return fmt.Sprintf("overflow-key-%04d", k.asked)
 }
 
-func (k *cfKeySeam) failures() []string {
+func (k *keySeam) failures() []string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.custom && k.asked > len(k.keys) {
@@ -62,9 +64,9 @@ func (k *cfKeySeam) failures() []string {
 	return nil
 }
 
-// cfRunClock is the clock the runner itself uses for waits, timers and
+// runClock is the clock the runner itself uses for waits, timers and
 // elapsed time.
-type cfRunClock struct {
+type runClock struct {
 	now       func() time.Time
 	afterFunc func(d time.Duration, call func()) (stop func())
 	// sleepTo waits until the given virtual time since the scenario start.
@@ -73,67 +75,67 @@ type cfRunClock struct {
 	elapsed func() time.Duration
 }
 
-// cfStepOutcome is what a call produced.
-type cfStepOutcome struct {
+// stepOutcome is what a call produced.
+type stepOutcome struct {
 	value any
 	err   error
 	// cancelled is true when the runner's cancel step fired during the call.
 	cancelled bool
 }
 
-// cfRunResult is one results-file entry.
-type cfRunResult struct {
+// runResult is one results-file entry.
+type runResult struct {
 	status        string
 	passes        []string
 	reason        string
-	trace         cfJSONObject
+	trace         jsonObject
 	notApplicable map[string]string
 }
 
-func cfFailedResult(pass string, failures ...string) cfRunResult {
-	return cfRunResult{status: "failed", passes: []string{pass}, reason: strings.Join(failures[:min(len(failures), 8)], "; ")}
+func failedResult(pass string, failures ...string) runResult {
+	return runResult{status: "failed", passes: []string{pass}, reason: strings.Join(failures[:min(len(failures), 8)], "; ")}
 }
 
-// cfRunner plays one scenario or case through one pass.
-type cfRunner struct {
-	item     cfRunItem
+// runner plays one scenario or case through one pass.
+type runner struct {
+	item     runItem
 	pass     string
-	scenario cfJSONObject
-	expected cfJSONObject
+	scenario jsonObject
+	expected jsonObject
 	socket   bool
-	server   *cfMockServer
+	server   sessionServer
 	session  string
 	apiKey   string
 
 	placeholders map[string]string
 	baseURL      string
-	clock        cfRunClock
-	manual       *cfManualClock
-	transport    *cfScriptedTransport
-	keys         *cfKeySeam
+	clock        runClock
+	manual       *manualClock
+	transport    *scriptedTransport
+	keys         *keySeam
 	random       func() float64
 	overrun      time.Duration
 
 	mu     sync.Mutex
-	steps  map[string]*cfStepOutcome
+	steps  map[string]*stepOutcome
 	failed []string
 }
 
-const cfInProcessMockBase = "http://127.0.0.1/s/inprocess"
+const inProcessMockBase = "http://127.0.0.1/s/inprocess"
 
-// cfInProcessPlaceholders are the URLs an in-process run picks, of the shape
+// inProcessPlaceholders are the URLs an in-process run picks, of the shape
 // the server's are.
-var cfInProcessPlaceholders = map[string]string{
-	"$mockBaseUrl":       cfInProcessMockBase + "/v1.1",
-	"$mockSessionUrl":    cfInProcessMockBase,
+var inProcessPlaceholders = map[string]string{
+	"$mockBaseUrl":       inProcessMockBase + "/v1.1",
+	"$mockSessionUrl":    inProcessMockBase,
 	"$closedPortBaseUrl": "http://127.0.0.1:1/v1.1",
 	"$redirectTargetUrl": "http://localhost/r/inprocess/v1.1/account",
 	"$mockProxyUrl":      "http://127.0.0.1",
 }
 
-// cfReplacePlaceholders fills the URL placeholders of a text, longest name
+// replacePlaceholders fills the URL placeholders of a text, longest name
 // first.
-func cfReplacePlaceholders(text string, placeholders map[string]string) string {
+func replacePlaceholders(text string, placeholders map[string]string) string {
 	names := make([]string, 0, len(placeholders))
 	for name := range placeholders {
 		names = append(names, name)
@@ -145,30 +147,30 @@ func cfReplacePlaceholders(text string, placeholders map[string]string) string {
 	return text
 }
 
-// cfNewRunner loads a scenario and opens its session when the pass is the
+// newRunner loads a scenario and opens its session when the pass is the
 // socket one.
-func cfNewRunner(item cfRunItem, pass string, server *cfMockServer) (*cfRunner, error) {
-	scenario, err := cfLoadScenario(item.entry, item.caseName)
+func newRunner(item runItem, pass string, server sessionServer) (*runner, error) {
+	scenario, err := loadScenario(item.entry, item.caseName)
 	if err != nil {
 		return nil, err
 	}
-	r := &cfRunner{
-		item: item, pass: pass, scenario: scenario, expected: cfAsObject(scenario["expect"]),
-		socket: pass == "socket", server: server, apiKey: cfAPIKeyOf(scenario),
-		placeholders: cfInProcessPlaceholders, steps: map[string]*cfStepOutcome{},
-		keys: cfNewKeySeam(scenario),
+	r := &runner{
+		item: item, pass: pass, scenario: scenario, expected: asObject(scenario["expect"]),
+		socket: pass == "socket", server: server, apiKey: apiKeyOf(scenario),
+		placeholders: inProcessPlaceholders, steps: map[string]*stepOutcome{},
+		keys: newKeySeam(scenario),
 	}
 	values := []float64{0}
 	if list, ok := scenario["random"]; ok {
 		values = nil
-		for _, item := range cfAsList(list) {
-			number, _ := cfAsFloat(item)
+		for _, item := range asList(list) {
+			number, _ := asFloat(item)
 			values = append(values, number)
 		}
 	}
-	r.random = cfSequence(values)
-	overrun, _ := cfAsFloat(cfAsObject(scenario["clock"])["sleepOverrun"])
-	r.overrun = cfSecondsOf(overrun)
+	r.random = sequence(values)
+	overrun, _ := asFloat(asObject(scenario["clock"])["sleepOverrun"])
+	r.overrun = secondsOf(overrun)
 	if r.socket {
 		if err := r.openSession(); err != nil {
 			return nil, err
@@ -179,7 +181,7 @@ func cfNewRunner(item cfRunItem, pass string, server *cfMockServer) (*cfRunner, 
 }
 
 // openSession opens the mock server's session of the scenario.
-func (r *cfRunner) openSession() error {
+func (r *runner) openSession() error {
 	scale := 0.01
 	if r.item.entry.hasTag("wire-only") {
 		scale = 1
@@ -188,25 +190,26 @@ func (r *cfRunner) openSession() error {
 	if err != nil {
 		return err
 	}
-	r.session = cfAsString(session["id"])
+	r.session = asString(session["id"])
+	r.server.bind(r.session, r.resolveRef)
 	r.placeholders = map[string]string{}
-	for name, value := range cfAsObject(session["placeholders"]) {
-		r.placeholders[name] = cfAsString(value)
+	for name, value := range asObject(session["placeholders"]) {
+		r.placeholders[name] = asString(value)
 	}
-	client := cfAsObject(r.scenario["client"])
-	hasBase := cfAsObject(client["options"])["baseUrl"] != nil || cfAsObject(client["env"])["ALSOASKED_BASE_URL"] != nil
+	client := asObject(r.scenario["client"])
+	hasBase := asObject(client["options"])["baseUrl"] != nil || asObject(client["env"])["ALSOASKED_BASE_URL"] != nil
 	if !hasBase {
-		r.placeholders["injectedBaseUrl"] = cfAsString(session["baseUrl"])
+		r.placeholders["injectedBaseUrl"] = asString(session["baseUrl"])
 	}
 	return nil
 }
 
 // effectiveBaseURL is the base URL the scenario's client sends to.
-func (r *cfRunner) effectiveBaseURL() string {
-	client := cfAsObject(r.scenario["client"])
-	base := cfAsString(cfAsObject(client["options"])["baseUrl"])
-	if base == "" && cfAsString(client["construct"]) == "fromEnv" {
-		base = cfAsString(cfAsObject(client["env"])["ALSOASKED_BASE_URL"])
+func (r *runner) effectiveBaseURL() string {
+	client := asObject(r.scenario["client"])
+	base := asString(asObject(client["options"])["baseUrl"])
+	if base == "" && asString(client["construct"]) == "fromEnv" {
+		base = asString(asObject(client["env"])["ALSOASKED_BASE_URL"])
 	}
 	if base == "" {
 		if injected := r.placeholders["injectedBaseUrl"]; injected != "" {
@@ -214,11 +217,11 @@ func (r *cfRunner) effectiveBaseURL() string {
 		}
 		return "https://sandbox.alsoaskedapi.com/v1.1"
 	}
-	return cfReplacePlaceholders(base, r.placeholders)
+	return replacePlaceholders(base, r.placeholders)
 }
 
 // close forgets the session.
-func (r *cfRunner) close() {
+func (r *runner) close() {
 	if r.session != "" && r.server != nil {
 		r.server.forget(r.session)
 	}
@@ -227,46 +230,46 @@ func (r *cfRunner) close() {
 // setEnvironment sets the variables fromEnv and the HTTP stack read, and
 // clears the SDK's own so a developer's environment never reaches a
 // scenario.
-func (r *cfRunner) setEnvironment(t interface{ Setenv(key, value string) }) {
-	client := cfAsObject(r.scenario["client"])
-	env := cfAsObject(client["env"])
+func (r *runner) setEnvironment(t interface{ Setenv(key, value string) }) {
+	client := asObject(r.scenario["client"])
+	env := asObject(client["env"])
 	t.Setenv("ALSOASKED_API_KEY", "")
 	t.Setenv("ALSOASKED_BASE_URL", "")
-	if cfAsString(client["construct"]) == "fromEnv" {
+	if asString(client["construct"]) == "fromEnv" {
 		t.Setenv("ALSOASKED_API_KEY", r.apiKey)
-		if base := cfAsString(env["ALSOASKED_BASE_URL"]); base != "" {
-			t.Setenv("ALSOASKED_BASE_URL", cfReplacePlaceholders(base, r.placeholders))
+		if base := asString(env["ALSOASKED_BASE_URL"]); base != "" {
+			t.Setenv("ALSOASKED_BASE_URL", replacePlaceholders(base, r.placeholders))
 		}
 	}
-	for _, name := range cfSortedKeys(env) {
+	for _, name := range sortedKeys(env) {
 		if !strings.HasPrefix(name, "ALSOASKED_") {
-			t.Setenv(name, cfReplacePlaceholders(cfAsString(env[name]), r.placeholders))
+			t.Setenv(name, replacePlaceholders(asString(env[name]), r.placeholders))
 		}
 	}
 }
 
 // seamSet builds the seams of this run.
-func (r *cfRunner) seamSet() cfRunnerSeams {
-	seams := cfRunnerSeams{random: r.random}
+func (r *runner) seamSet() alsoasked.RunnerSeams {
+	seams := alsoasked.RunnerSeams{Random: r.random}
 	if r.keys.custom {
-		seams.newKey = r.keys.next
+		seams.NewKey = r.keys.next
 	}
-	if limit, ok := cfDurationArg(cfAsObject(cfAsObject(r.scenario["client"])["seams"])["bodyInactivityLimit"]); ok {
-		seams.bodyInactivityLimit = limit
+	if limit, ok := durationArg(asObject(asObject(r.scenario["client"])["seams"])["bodyInactivityLimit"]); ok {
+		seams.BodyInactivityLimit = limit
 	}
 	if r.socket {
-		seams.now = r.manual.now
-		seams.sleep = r.manual.sleep
+		seams.Now = r.manual.now
+		seams.Sleep = r.manual.sleep
 		return seams
 	}
-	seams.onAttempt = r.transport.setLimit
+	seams.OnAttempt = r.transport.setLimit
 	if r.overrun > 0 {
 		overrun := r.overrun
-		seams.sleep = func(ctx context.Context, d time.Duration) error {
+		seams.Sleep = func(ctx context.Context, d time.Duration) error {
 			if d > 0 {
 				d += overrun
 			}
-			return cfWaitFor(ctx, d)
+			return waitFor(ctx, d)
 		}
 	}
 	return seams
@@ -274,8 +277,8 @@ func (r *cfRunner) seamSet() cfRunnerSeams {
 
 // begin sets up the clock and the transport. In process it must run inside
 // the bubble.
-func (r *cfRunner) begin() error {
-	start, err := cfStartOf(r.scenario)
+func (r *runner) begin() error {
+	start, err := startOf(r.scenario)
 	if err != nil {
 		return err
 	}
@@ -286,15 +289,15 @@ func (r *cfRunner) begin() error {
 }
 
 // beginSocket gives the run the manual clock the socket pass uses.
-func (r *cfRunner) beginSocket(start time.Time) error {
+func (r *runner) beginSocket(start time.Time) error {
 	if r.expected["proxySawConnect"] == "record" {
 		if _, err := r.server.connects(true); err != nil {
 			return err
 		}
 	}
-	r.manual = cfNewManualClock(start, r.overrun)
+	r.manual = newManualClock(start, r.overrun)
 	manual := r.manual
-	r.clock = cfRunClock{
+	r.clock = runClock{
 		now: manual.now, elapsed: manual.elapsed,
 		afterFunc: manual.afterFunc,
 		sleepTo: func(since time.Duration) {
@@ -306,12 +309,12 @@ func (r *cfRunner) beginSocket(start time.Time) error {
 
 // beginInProcess moves the bubble's clock to the scenario's start and builds
 // the scripted transport.
-func (r *cfRunner) beginInProcess(start time.Time) error {
+func (r *runner) beginInProcess(start time.Time) error {
 	if wait := time.Until(start); wait > 0 {
-		_ = cfWaitFor(context.Background(), wait)
+		_ = waitFor(context.Background(), wait)
 	}
 	origin := time.Now()
-	r.clock = cfRunClock{
+	r.clock = runClock{
 		now:     time.Now,
 		elapsed: func() time.Duration { return time.Since(origin) },
 		afterFunc: func(d time.Duration, call func()) func() {
@@ -319,14 +322,14 @@ func (r *cfRunner) beginInProcess(start time.Time) error {
 			return func() { timer.Stop() }
 		},
 		sleepTo: func(since time.Duration) {
-			_ = cfWaitFor(context.Background(), since-time.Since(origin))
+			_ = waitFor(context.Background(), since-time.Since(origin))
 		},
 	}
 	basePath := "/v1.1"
-	if parsed, err := cfParseBasePath(r.baseURL); err == nil {
+	if parsed, err := parseBasePath(r.baseURL); err == nil {
 		basePath = parsed
 	}
-	transport, err := cfNewScriptedTransport(r.scenario, basePath, r.apiKey, origin)
+	transport, err := newScriptedTransport(r.scenario, basePath, r.apiKey, origin)
 	if err != nil {
 		return err
 	}
@@ -336,7 +339,7 @@ func (r *cfRunner) beginInProcess(start time.Time) error {
 }
 
 // resolveRef gives the value a binding like s1.error.idempotencyKey names.
-func (r *cfRunner) resolveRef(ref string) (any, bool) {
+func (r *runner) resolveRef(ref string) (any, bool) {
 	parts := strings.Split(ref, ".")
 	if len(parts) < 3 {
 		return nil, false
@@ -353,11 +356,11 @@ func (r *cfRunner) resolveRef(ref string) (any, bool) {
 		if out.err == nil {
 			return nil, false
 		}
-		root = cfDumpError(out.err)
+		root = dumpError(out.err)
 	case "value":
-		root = cfDumpValue(out.value)
+		root = dumpValue(out.value)
 	case "meta":
-		meta := cfDumpMeta(cfMetaOf(out.value))
+		meta := dumpMeta(metaOf(out.value))
 		if meta == nil {
 			return nil, false
 		}
@@ -365,12 +368,12 @@ func (r *cfRunner) resolveRef(ref string) (any, bool) {
 	default:
 		return nil, false
 	}
-	value := cfPick(root, parts[2:]...)
+	value := pick(root, parts[2:]...)
 	return value, value != nil
 }
 
 // baseURLPattern keeps the path of a base URL.
-func cfParseBasePath(base string) (string, error) {
+func parseBasePath(base string) (string, error) {
 	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, strings.TrimSuffix(base, "/"), http.NoBody)
 	if err != nil {
 		return "", fmt.Errorf("parse the base URL: %w", err)
@@ -378,7 +381,7 @@ func cfParseBasePath(base string) (string, error) {
 	return request.URL.Path, nil
 }
 
-// cfPanicText is the failure a recovered panic becomes.
-func cfPanicText(recovered any) string {
+// panicText is the failure a recovered panic becomes.
+func panicText(recovered any) string {
 	return fmt.Sprintf("panic: %v", recovered)
 }

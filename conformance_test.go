@@ -1,4 +1,4 @@
-package alsoasked
+package alsoasked_test
 
 import (
 	"context"
@@ -15,27 +15,29 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	alsoasked "github.com/AlsoAsked/also-asked-go"
 )
 
-// cfDefaultPasses are the passes that run when ALSOASKED_PASSES is unset: the
+// defaultPasses are the passes that run when ALSOASKED_PASSES is unset: the
 // in-process one, which needs no Python, so every `go test` runs the
 // scenarios and a missing conformance directory fails CI.
-const cfDefaultPasses = "in-process"
+const defaultPasses = "in-process"
 
-// cfPassSet is the passes ALSOASKED_PASSES selects: in-process, socket, and
+// passSet is the passes ALSOASKED_PASSES selects: in-process, socket, and
 // wire (the server for the wire-only scenarios alone).
-type cfPassSet struct {
+type passSet struct {
 	inProcess, socket, wire bool
 }
 
-// cfSelectedPasses reads ALSOASKED_PASSES.
-func cfSelectedPasses() cfPassSet {
-	text := cfLookupEnv("ALSOASKED_PASSES")
+// selectedPasses reads ALSOASKED_PASSES.
+func selectedPasses() passSet {
+	text := lookupEnv("ALSOASKED_PASSES")
 	if text == "" {
-		text = cfDefaultPasses
+		text = defaultPasses
 	}
 	list := strings.Split(text, ",")
-	return cfPassSet{
+	return passSet{
 		inProcess: slices.Contains(list, "in-process"),
 		socket:    slices.Contains(list, "socket"),
 		wire:      slices.Contains(list, "wire"),
@@ -43,49 +45,49 @@ func cfSelectedPasses() cfPassSet {
 }
 
 // any reports whether a pass is selected.
-func (p cfPassSet) any() bool {
+func (p passSet) any() bool {
 	return p.inProcess || p.socket || p.wire
 }
 
-// cfConformanceState is what the tests of one process share: the mock server
+// conformanceState is what the tests of one process share: the mock server
 // and the results.
-type cfConformanceState struct {
+type conformanceState struct {
 	mu      sync.Mutex
-	server  *cfMockServer
+	server  *mockServer
 	startEr error
 	started bool
-	results map[string]*cfResultEntry
+	results map[string]*resultEntry
 }
 
-// cfResultEntry is a results-file entry that the passes add to.
-type cfResultEntry struct {
+// resultEntry is a results-file entry that the passes add to.
+type resultEntry struct {
 	status        string
 	passes        []string
 	reason        string
 	notApplicable map[string]string
-	trace         cfJSONObject
+	trace         jsonObject
 }
 
-var cfState = &cfConformanceState{results: map[string]*cfResultEntry{}}
+var state = &conformanceState{results: map[string]*resultEntry{}}
 
 // mock starts the mock server on first use.
-func (s *cfConformanceState) mock() (*cfMockServer, error) {
+func (s *conformanceState) mock() (*mockServer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.started {
 		s.started = true
-		s.server, s.startEr = cfStartMockServer()
+		s.server, s.startEr = startMockServer()
 	}
 	return s.server, s.startEr
 }
 
 // record merges a pass's result into the entry of its key.
-func (s *cfConformanceState) record(key string, result cfRunResult) {
+func (s *conformanceState) record(key string, result runResult) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry := s.results[key]
 	if entry == nil {
-		entry = &cfResultEntry{status: "passed"}
+		entry = &resultEntry{status: "passed"}
 		s.results[key] = entry
 	}
 	if result.status == "failed" && entry.status != "failed" {
@@ -109,18 +111,20 @@ func (s *cfConformanceState) record(key string, result cfRunResult) {
 // TestMain writes the results file and stops the mock server once the tests
 // are done.
 func TestMain(m *testing.M) {
-	passes := cfSelectedPasses()
-	child := cfLookupEnv("ALSOASKED_CHILD_SCENARIO") != ""
-	if passes.any() && !child {
-		_ = os.Remove(cfResultsPath())
+	child := lookupEnv("ALSOASKED_CHILD_SCENARIO") != ""
+	// A run that names its passes or its results file wants the file: a stale one must not survive it.
+	asked := lookupEnv("ALSOASKED_PASSES") != "" || lookupEnv("ALSOASKED_RESULTS") != ""
+	if asked && !child {
+		_ = os.Remove(resultsPath())
 	}
 	code := m.Run()
-	cfState.mu.Lock()
-	server := cfState.server
-	cfState.mu.Unlock()
+	state.mu.Lock()
+	server := state.server
+	recorded := len(state.results)
+	state.mu.Unlock()
 	server.stop()
-	if passes.any() && !child {
-		if err := cfWriteResults(); err != nil {
+	if !child && (asked || recorded > 0) {
+		if err := writeResults(recorded); err != nil {
 			fmt.Fprintln(os.Stderr, "conformance results:", err)
 			code = 1
 		}
@@ -128,34 +132,34 @@ func TestMain(m *testing.M) {
 	os.Exit(code) //nolint:forbidigo // TestMain's exit status carries a failed results write.
 }
 
-// cfResultsPath is where the results file goes.
-func cfResultsPath() string {
-	if path := cfLookupEnv("ALSOASKED_RESULTS"); path != "" {
+// resultsPath is where the results file goes.
+func resultsPath() string {
+	if path := lookupEnv("ALSOASKED_RESULTS"); path != "" {
 		return path
 	}
 	return filepath.Join(".cache", "conformance-results.json")
 }
 
-var cfCommitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// cfContractCommit is the commit of the conformance repository, when git can
+// contractCommit is the commit of the conformance repository, when git can
 // say.
-func cfContractCommit() string {
-	if commit := cfLookupEnv("ALSOASKED_CONTRACT_COMMIT"); cfCommitPattern.MatchString(commit) {
+func contractCommit() string {
+	if commit := lookupEnv("ALSOASKED_CONTRACT_COMMIT"); commitPattern.MatchString(commit) {
 		return commit
 	}
-	out, err := exec.CommandContext(context.Background(), "git", "-C", cfConformanceDir, "rev-parse", "HEAD").Output()
+	out, err := exec.CommandContext(context.Background(), "git", "-C", conformanceDir, "rev-parse", "HEAD").Output()
 	if err != nil {
 		return ""
 	}
-	if commit := strings.TrimSpace(string(out)); cfCommitPattern.MatchString(commit) {
+	if commit := strings.TrimSpace(string(out)); commitPattern.MatchString(commit) {
 		return commit
 	}
 	return ""
 }
 
-// cfGoRuntime names the Go toolchain: go1.27.5, without build suffixes.
-func cfGoRuntime() string {
+// goRuntime names the Go toolchain: go1.27.5, without build suffixes.
+func goRuntime() string {
 	version := runtime.Version()
 	if cut := strings.IndexAny(version, " -"); cut > 0 {
 		version = version[:cut]
@@ -163,33 +167,37 @@ func cfGoRuntime() string {
 	return version
 }
 
-// cfWriteResults writes the results file of CONTRACT.md, "Runners".
-func cfWriteResults() error {
-	contract, err := cfContractVersion()
+// writeResults writes the results file of CONTRACT.md, "Runners".
+func writeResults(recorded int) error {
+	contract, err := contractVersion()
 	if err != nil {
+		if recorded == 0 && lookupEnv("CI") != "true" {
+			// No conformance directory outside CI: the scenario tests skipped, and there is nothing to report.
+			return nil
+		}
 		return err
 	}
-	cfState.mu.Lock()
-	defer cfState.mu.Unlock()
-	results := cfJSONObject{}
-	for key, entry := range cfState.results {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	results := jsonObject{}
+	for key, entry := range state.results {
 		results[key] = entry.toJSON()
 	}
-	document := cfJSONObject{
-		"sdk": cfLanguageName, "sdkVersion": version, "contract": contract,
-		"runtime": cfGoRuntime(), "results": results,
+	document := jsonObject{
+		"sdk": languageName, "sdkVersion": alsoasked.SDKVersion, "contract": contract,
+		"runtime": goRuntime(), "results": results,
 	}
-	if commit := cfContractCommit(); commit != "" {
+	if commit := contractCommit(); commit != "" {
 		document["contractCommit"] = commit
 	}
 	encoded, err := json.MarshalIndent(document, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode the results: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(cfResultsPath()), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Dir(resultsPath()), 0o750); err != nil {
 		return fmt.Errorf("create the results directory: %w", err)
 	}
-	if err := os.WriteFile(cfResultsPath(), append(encoded, '\n'), 0o600); err != nil {
+	if err := os.WriteFile(resultsPath(), append(encoded, '\n'), 0o600); err != nil {
 		return fmt.Errorf("write the results: %w", err)
 	}
 	return nil
@@ -197,22 +205,22 @@ func cfWriteResults() error {
 
 // toJSON renders a results entry; one whose every pass was left out is
 // not-applicable.
-func (e *cfResultEntry) toJSON() cfJSONObject {
+func (e *resultEntry) toJSON() jsonObject {
 	passes := make([]any, 0, len(e.passes))
 	for _, pass := range e.passes {
 		passes = append(passes, pass)
 	}
-	out := cfJSONObject{"status": e.status, "pass": passes}
+	out := jsonObject{"status": e.status, "pass": passes}
 	switch {
 	case len(e.passes) == 0 && len(e.notApplicable) > 0:
 		reasons := make([]string, 0, len(e.notApplicable))
-		for _, pass := range cfSortedKeys(cfToObject(e.notApplicable)) {
+		for _, pass := range sortedKeys(toObject(e.notApplicable)) {
 			reasons = append(reasons, e.notApplicable[pass])
 		}
 		out["status"], out["reason"] = "not-applicable", strings.Join(reasons, "; ")
 		return out
 	case len(e.notApplicable) > 0:
-		out["notApplicable"] = cfToObject(e.notApplicable)
+		out["notApplicable"] = toObject(e.notApplicable)
 	}
 	if e.reason != "" {
 		out["reason"] = e.reason
@@ -223,46 +231,46 @@ func (e *cfResultEntry) toJSON() cfJSONObject {
 	return out
 }
 
-func cfToObject(values map[string]string) cfJSONObject {
-	out := cfJSONObject{}
+func toObject(values map[string]string) jsonObject {
+	out := jsonObject{}
 	for key, value := range values {
 		out[key] = value
 	}
 	return out
 }
 
-// cfLoadSkips reads the committed skips file.
-func cfLoadSkips() (map[string]string, error) {
-	raw, err := cfReadJSONFile("conformance-skips.json")
+// loadSkips reads the committed skips file.
+func loadSkips() (map[string]string, error) {
+	raw, err := readJSONFile("conformance-skips.json")
 	if err != nil {
 		return nil, err
 	}
 	skips := map[string]string{}
-	for _, item := range cfAsList(raw) {
-		object := cfAsObject(item)
-		skips[cfAsString(object["id"])] = cfAsString(object["reason"])
+	for _, item := range asList(raw) {
+		object := asObject(item)
+		skips[asString(object["id"])] = asString(object["reason"])
 	}
 	return skips, nil
 }
 
-// cfUnmetConditions are the runtime conditions the Go stack doesn't meet,
+// unmetConditions are the runtime conditions the Go stack doesn't meet,
 // each with its reason. None: net/http resends only on a reused connection
 // and the mock closes every one; [http.Header] holds the raw Retry-After text;
 // the SDK's copy of the client never follows a redirect; the transport
 // delivers a 407; the other conditions are claimed by other languages alone.
-var cfUnmetConditions = map[string]string{}
+var unmetConditions = map[string]string{}
 
-// cfUnmetRequirement gives the reason a pass is left out: a requirement of
+// unmetRequirement gives the reason a pass is left out: a requirement of
 // the scenario or case that Go's stack doesn't meet and that may leave out
 // the pass.
-func cfUnmetRequirement(m *cfManifest, pass string, requirements []string) string {
+func unmetRequirement(m *manifest, pass string, requirements []string) string {
 	for _, requirement := range requirements {
-		reason, unmet := cfUnmetConditions[requirement]
+		reason, unmet := unmetConditions[requirement]
 		if !unmet {
 			continue
 		}
 		for _, entry := range m.conditions {
-			if entry.requires == requirement && slices.Contains(entry.passes, pass) && (len(entry.languages) == 0 || slices.Contains(entry.languages, cfLanguageName)) {
+			if entry.requires == requirement && slices.Contains(entry.passes, pass) && (len(entry.languages) == 0 || slices.Contains(entry.languages, languageName)) {
 				return requirement + ": " + reason
 			}
 		}
@@ -270,18 +278,18 @@ func cfUnmetRequirement(m *cfManifest, pass string, requirements []string) strin
 	return ""
 }
 
-// cfFixturesAvailable decides what a test does without the conformance
+// fixturesAvailable decides what a test does without the conformance
 // directory: fail in CI, skip with the way to get it elsewhere.
-func cfFixturesAvailable(t *testing.T) *cfManifest {
+func fixturesAvailable(t *testing.T) *manifest {
 	t.Helper()
-	m, err := cfManifestOnce()
+	m, err := manifestOnce()
 	if err == nil {
 		scenarios, _ := m.fixturesPresent()
 		if scenarios >= len(m.scenarios) && len(m.scenarios) >= m.count && m.count > 0 {
 			return m
 		}
 	}
-	if cfLookupEnv("CI") == "true" {
+	if lookupEnv("CI") == "true" {
 		t.Fatalf("the conformance directory is empty or holds fewer scenarios than its manifest lists (%v): check out the submodule", err)
 	}
 	t.Skip("the conformance fixtures are missing: run `git submodule update --init`")
@@ -292,7 +300,7 @@ func cfFixturesAvailable(t *testing.T) *cfManifest {
 // the conformance directory is empty or holds fewer scenarios than the
 // manifest.
 func TestConformanceFixturesArePresent(t *testing.T) { //nolint:paralleltest // It reads a shared directory and has nothing to gain.
-	m := cfFixturesAvailable(t)
+	m := fixturesAvailable(t)
 	scenarios, vectors := m.fixturesPresent()
 	if scenarios < len(m.scenarios) || vectors < len(m.vectors) {
 		t.Fatalf("the manifest lists %d scenarios and %d vectors; the directory holds %d and %d",
@@ -300,8 +308,8 @@ func TestConformanceFixturesArePresent(t *testing.T) { //nolint:paralleltest // 
 	}
 }
 
-// cfPassesOf lists the passes a scenario runs in this process.
-func cfPassesOf(entry cfScenarioEntry, passes cfPassSet) []string {
+// passesOf lists the passes a scenario runs in this process.
+func passesOf(entry scenarioEntry, passes passSet) []string {
 	var out []string
 	if passes.inProcess && !entry.hasTag("wire-only") {
 		out = append(out, "in-process")
@@ -313,52 +321,52 @@ func cfPassesOf(entry cfScenarioEntry, passes cfPassSet) []string {
 	return out
 }
 
-// cfControlPattern matches a failure reason that opens with the expectation
+// controlPattern matches a failure reason that opens with the expectation
 // key, as tools/check_results.py requires of a negative control.
-func cfControlPattern(key string) *regexp.Regexp {
+func controlPattern(key string) *regexp.Regexp {
 	return regexp.MustCompile(`^(?:(?:[scp][0-9]+|exchange x[0-9]+): )?(?:expected )?(?:(?:meta|error)\.)?` + regexp.QuoteMeta(key) + `(?:[^A-Za-z0-9(]|$)`)
 }
 
 // TestConformanceScenarios runs every scenario and case through the selected
 // passes.
 func TestConformanceScenarios(t *testing.T) { //nolint:paralleltest // Scenarios set the process environment and share the mock server.
-	passes := cfSelectedPasses()
+	passes := selectedPasses()
 	if !passes.any() {
 		t.Skip("set ALSOASKED_PASSES (in-process, socket, wire) or run `mise run conformance`")
 	}
-	m := cfFixturesAvailable(t)
-	skips, err := cfLoadSkips()
+	m := fixturesAvailable(t)
+	skips, err := loadSkips()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, item := range m.items() { //nolint:paralleltest // Scenarios set the process environment and share the mock server.
-		for _, pass := range cfPassesOf(item.entry, passes) {
+		for _, pass := range passesOf(item.entry, passes) {
 			t.Run(item.key()+"/"+pass, func(t *testing.T) {
-				cfRunScenarioTest(t, m, item, pass, skips)
+				runScenarioTest(t, m, item, pass, skips)
 			})
 		}
 	}
 }
 
-// cfRunScenarioTest runs one scenario through one pass and records its
+// runScenarioTest runs one scenario through one pass and records its
 // result.
-func cfRunScenarioTest(t *testing.T, m *cfManifest, item cfRunItem, pass string, skips map[string]string) {
+func runScenarioTest(t *testing.T, m *manifest, item runItem, pass string, skips map[string]string) {
 	t.Helper()
 	key := item.key()
 	if reason, skipped := skips[key]; skipped {
-		cfState.record(key, cfRunResult{status: "skipped", reason: reason})
+		state.record(key, runResult{status: "skipped", reason: reason})
 		t.Skip(reason)
 	}
-	if reason := cfUnmetRequirement(m, pass, item.requires); reason != "" {
-		cfState.record(key, cfRunResult{status: "passed", notApplicable: map[string]string{pass: reason}})
+	if reason := unmetRequirement(m, pass, item.requires); reason != "" {
+		state.record(key, runResult{status: "passed", notApplicable: map[string]string{pass: reason}})
 		return
 	}
-	result := cfRunOne(t, item, pass)
-	cfState.record(key, result)
+	result := runOne(t, item, pass)
+	state.record(key, result)
 	if item.entry.hasTag("negative-control") {
 		if result.status != "failed" {
 			t.Errorf("the negative control passed, but must fail on %s", item.entry.controlKey)
-		} else if !cfControlPattern(item.entry.controlKey).MatchString(result.reason) {
+		} else if !controlPattern(item.entry.controlKey).MatchString(result.reason) {
 			t.Errorf("the negative control's reason must open with %q: %s", item.entry.controlKey, result.reason)
 		}
 		return
@@ -368,44 +376,46 @@ func cfRunScenarioTest(t *testing.T, m *cfManifest, item cfRunItem, pass string,
 	}
 }
 
-// cfRunOne runs a scenario through a pass: in a child process when the stack
+// runOne runs a scenario through a pass: in a child process when the stack
 // reads the scenario's environment once per process, else here.
-func cfRunOne(t *testing.T, item cfRunItem, pass string) cfRunResult {
+func runOne(t *testing.T, item runItem, pass string) runResult {
 	t.Helper()
-	var server *cfMockServer
+	var server sessionServer
+	var mock *mockServer
 	if pass == "socket" {
 		var err error
-		if server, err = cfState.mock(); err != nil {
-			return cfFailedResult(pass, err.Error())
+		if mock, err = state.mock(); err != nil {
+			return failedResult(pass, err.Error())
 		}
+		server = mock
 	}
-	scenario, err := cfLoadScenario(item.entry, item.caseName)
+	scenario, err := loadScenario(item.entry, item.caseName)
 	if err != nil {
-		return cfFailedResult(pass, err.Error())
+		return failedResult(pass, err.Error())
 	}
-	if pass == "socket" && cfNeedsOwnProcess(scenario) {
-		return cfRunInChild(item, server)
+	if pass == "socket" && needsOwnProcess(scenario) {
+		return runInChild(item, mock)
 	}
-	return cfRunScenarioPass(t, item, pass, server)
+	return runScenarioPass(t, item, pass, server)
 }
 
-// cfRunScenarioPass runs a scenario in this process.
-func cfRunScenarioPass(t *testing.T, item cfRunItem, pass string, server *cfMockServer) cfRunResult {
+// runScenarioPass runs a scenario in this process.
+func runScenarioPass(t *testing.T, item runItem, pass string, server sessionServer) runResult {
 	t.Helper()
-	r, err := cfNewRunner(item, pass, server)
+	r, err := newRunner(item, pass, server)
 	if err != nil {
-		return cfFailedResult(pass, err.Error())
+		return failedResult(pass, err.Error())
 	}
 	defer r.close()
 	r.setEnvironment(t)
 	if pass == "socket" {
 		return r.execute()
 	}
-	result := cfFailedResult(pass, "the bubble ended without a result")
+	result := failedResult(pass, "the bubble ended without a result")
 	func() {
 		defer func() {
 			if recovered := recover(); recovered != nil {
-				result = cfFailedResult(pass, cfPanicText(recovered))
+				result = failedResult(pass, panicText(recovered))
 			}
 		}()
 		synctest.Test(t, func(*testing.T) {
@@ -415,10 +425,10 @@ func cfRunScenarioPass(t *testing.T, item cfRunItem, pass string, server *cfMock
 	return result
 }
 
-// cfNeedsOwnProcess reports whether a scenario sets an environment variable
+// needsOwnProcess reports whether a scenario sets an environment variable
 // the HTTP stack caches: net/http reads HTTPS_PROXY once per process.
-func cfNeedsOwnProcess(scenario cfJSONObject) bool {
-	for name := range cfAsObject(cfAsObject(scenario["client"])["env"]) {
+func needsOwnProcess(scenario jsonObject) bool {
+	for name := range asObject(asObject(scenario["client"])["env"]) {
 		if !strings.HasPrefix(name, "ALSOASKED_") {
 			return true
 		}
@@ -426,75 +436,75 @@ func cfNeedsOwnProcess(scenario cfJSONObject) bool {
 	return false
 }
 
-const cfChildMarker = "ALSOASKED_CHILD_RESULT "
+const childMarker = "ALSOASKED_CHILD_RESULT "
 
-// cfRunInChild runs a socket-pass scenario in a fresh test process whose
+// runInChild runs a socket-pass scenario in a fresh test process whose
 // environment carries the scenario's variables from the start.
-func cfRunInChild(item cfRunItem, server *cfMockServer) cfRunResult {
-	scenario, err := cfLoadScenario(item.entry, item.caseName)
+func runInChild(item runItem, server *mockServer) runResult {
+	scenario, err := loadScenario(item.entry, item.caseName)
 	if err != nil {
-		return cfFailedResult("socket", err.Error())
+		return failedResult("socket", err.Error())
 	}
 	executable, err := os.Executable()
 	if err != nil {
-		return cfFailedResult("socket", err.Error())
+		return failedResult("socket", err.Error())
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	command := exec.CommandContext(ctx, executable, "-test.run=^TestConformanceChild$", "-test.count=1") //nolint:gosec // The test binary itself.
 	command.Env = append(os.Environ(), "ALSOASKED_CHILD_SCENARIO="+item.key(), "ALSOASKED_MOCK_URL="+server.base)
 	placeholders := map[string]string{"$mockProxyUrl": server.base}
-	env := cfAsObject(cfAsObject(scenario["client"])["env"])
-	for _, name := range cfSortedKeys(env) {
+	env := asObject(asObject(scenario["client"])["env"])
+	for _, name := range sortedKeys(env) {
 		if !strings.HasPrefix(name, "ALSOASKED_") {
-			command.Env = append(command.Env, name+"="+cfReplacePlaceholders(cfAsString(env[name]), placeholders))
+			command.Env = append(command.Env, name+"="+replacePlaceholders(asString(env[name]), placeholders))
 		}
 	}
 	output, runErr := command.CombinedOutput()
 	for line := range strings.SplitSeq(string(output), "\n") {
-		if payload, found := strings.CutPrefix(line, cfChildMarker); found {
-			return cfDecodeChildResult(payload)
+		if payload, found := strings.CutPrefix(line, childMarker); found {
+			return decodeChildResult(payload)
 		}
 	}
-	return cfFailedResult("socket", fmt.Sprintf("the child test process printed no result (%v): %s", runErr, cfTail(string(output))))
+	return failedResult("socket", fmt.Sprintf("the child test process printed no result (%v): %s", runErr, tail(string(output))))
 }
 
-func cfTail(text string) string {
+func tail(text string) string {
 	if len(text) > 600 {
 		return text[len(text)-600:]
 	}
 	return text
 }
 
-func cfDecodeChildResult(payload string) cfRunResult {
-	decoded, err := cfDecodeJSON([]byte(payload))
+func decodeChildResult(payload string) runResult {
+	decoded, err := decodeJSON([]byte(payload))
 	if err != nil {
-		return cfFailedResult("socket", err.Error())
+		return failedResult("socket", err.Error())
 	}
-	object := cfAsObject(decoded)
-	return cfRunResult{status: cfAsString(object["status"]), passes: []string{"socket"}, reason: cfAsString(object["reason"])}
+	object := asObject(decoded)
+	return runResult{status: asString(object["status"]), passes: []string{"socket"}, reason: asString(object["reason"])}
 }
 
 // TestConformanceChild is the child process of runInChild; it does nothing
 // otherwise.
 func TestConformanceChild(t *testing.T) { //nolint:paralleltest // It sets the process environment.
-	key := cfLookupEnv("ALSOASKED_CHILD_SCENARIO")
+	key := lookupEnv("ALSOASKED_CHILD_SCENARIO")
 	if key == "" {
 		t.Skip("runs only as the child of the scenarios that need their own process")
 	}
-	m := cfFixturesAvailable(t)
-	server := &cfMockServer{base: cfLookupEnv("ALSOASKED_MOCK_URL"), client: cfNewControlClient()}
+	m := fixturesAvailable(t)
+	server := &mockServer{base: lookupEnv("ALSOASKED_MOCK_URL"), client: newControlClient()}
 	for _, item := range m.items() {
 		if item.key() != key {
 			continue
 		}
-		result := cfRunScenarioPass(t, item, "socket", server)
-		encoded, err := json.Marshal(cfJSONObject{"status": result.status, "reason": result.reason})
+		result := runScenarioPass(t, item, "socket", server)
+		encoded, err := json.Marshal(jsonObject{"status": result.status, "reason": result.reason})
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Log(cfChildMarker + string(encoded))
-		fmt.Fprintln(os.Stdout, cfChildMarker+string(encoded))
+		t.Log(childMarker + string(encoded))
+		fmt.Fprintln(os.Stdout, childMarker+string(encoded))
 		return
 	}
 	t.Fatalf("no scenario %s", key)
@@ -503,12 +513,12 @@ func TestConformanceChild(t *testing.T) { //nolint:paralleltest // It sets the p
 // TestConformanceWebhookVectors runs the webhook vectors in the forms Go
 // has.
 func TestConformanceWebhookVectors(t *testing.T) { //nolint:paralleltest // The results are shared.
-	passes := cfSelectedPasses()
+	passes := selectedPasses()
 	if !passes.inProcess {
 		t.Skip("set ALSOASKED_PASSES=in-process or run `mise run conformance`")
 	}
-	m := cfFixturesAvailable(t)
-	skips, err := cfLoadSkips()
+	m := fixturesAvailable(t)
+	skips, err := loadSkips()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,15 +526,15 @@ func TestConformanceWebhookVectors(t *testing.T) { //nolint:paralleltest // The 
 		t.Run(name, func(t *testing.T) {
 			key := "webhook-vector/" + name
 			if reason, skipped := skips[key]; skipped {
-				cfState.record(key, cfRunResult{status: "skipped", reason: reason})
+				state.record(key, runResult{status: "skipped", reason: reason})
 				t.Skip(reason)
 			}
-			failures := cfRunVectorForms(name)
-			result := cfRunResult{status: "passed", passes: []string{"in-process"}}
+			failures := runVectorForms(name)
+			result := runResult{status: "passed", passes: []string{"in-process"}}
 			if len(failures) > 0 {
-				result = cfFailedResult("in-process", failures...)
+				result = failedResult("in-process", failures...)
 			}
-			cfState.record(key, result)
+			state.record(key, result)
 			for _, failure := range failures {
 				t.Error(failure)
 			}
@@ -532,23 +542,23 @@ func TestConformanceWebhookVectors(t *testing.T) { //nolint:paralleltest // The 
 	}
 }
 
-// cfRunVectorForms runs a vector through each form Go has and returns what
+// runVectorForms runs a vector through each form Go has and returns what
 // differs.
-func cfRunVectorForms(name string) []string {
-	vector, err := cfLoadVector(name)
+func runVectorForms(name string) []string {
+	vector, err := loadVector(name)
 	if err != nil {
 		return []string{err.Error()}
 	}
-	if !cfForGo(cfAsStrings(vector["onlyFor"])) {
+	if !forGo(asStrings(vector["onlyFor"])) {
 		return nil
 	}
-	forms := cfVectorForms(vector)
+	forms := vectorForms(vector)
 	if len(forms) == 0 {
 		return []string{"the vector has no raw or request form"}
 	}
 	var failures []string
 	for _, form := range forms {
-		for _, failure := range cfCheckVector(vector, cfRunVector(vector, form)) {
+		for _, failure := range checkVector(vector, playVector(vector, form)) {
 			failures = append(failures, form+": "+failure)
 		}
 	}

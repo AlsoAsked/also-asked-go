@@ -122,6 +122,8 @@ jobs:
       # END template: install-tools
       - name: Test with the race detector
         run: mise run test
+      - name: Test a copy without the conformance submodule, as a module consumer runs it
+        run: mise run nofixtures
       - name: Set up Python for the mock server and the results check
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -134,6 +136,9 @@ jobs:
       - name: Coverage floor
         if: ${{ matrix.go == '1.27' }}
         run: mise run coverage
+      - name: Fuzz the decoders and the webhook verifier
+        if: ${{ matrix.go == '1.27' }}
+        run: mise run fuzz
   # Standard-library findings depend on the Go release, so govulncheck runs on the newest patch of both.
   vuln:
     name: govulncheck (Go ${{ matrix.go }})
