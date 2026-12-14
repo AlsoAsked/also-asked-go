@@ -340,6 +340,10 @@ jobs:
         run: mise run examples
       - name: Test the webhook handlers
         run: mise run examples:test
+      # The chi and gin handlers are advisory; only the net/http handler of the README gates a release (plan 2.17).
+      - name: Test the advisory webhook handlers
+        continue-on-error: true
+        run: mise run examples:test:advisory
       - name: Set up Python for the mock server
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

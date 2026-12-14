@@ -116,13 +116,18 @@ run = "go run ./internal/cmd/smoke -release"
 description = "govulncheck on the module: it has no dependencies, so this covers the standard library of the newest patch release"
 run = "govulncheck ./..."
 [tasks."examples:test"]
-description = "The tests of the examples module: the webhook handlers, driven by signed sample deliveries"
+description = "The tests of the examples module except the advisory chi and gin handlers"
 dir = "examples"
-run = "go test -race -count=1 ./..."
+run = "go test -race -count=1 $(go list ./... | grep -v -e /webhooks/chi -e /webhooks/gin)"
+
+[tasks."examples:test:advisory"]
+description = "The tests of the advisory chi and gin handlers; CI runs them with continue-on-error"
+dir = "examples"
+run = "go test -race -count=1 ./webhooks/chi ./webhooks/gin"
 
 [tasks."examples:run"]
-description = "Run every example and webhook handler against the conformance mock server (-write records the expected output)"
-run = "go run ./internal/cmd/runexamples"
+description = "Run every example and webhook handler against the conformance mock server; chi and gin are advisory (-write records the expected output)"
+run = "go run ./internal/cmd/runexamples -advisory chi,gin"
 
 [tasks.package]
 description = "The packaging test: build the quick start from the module zip in a clean module and run it against the mock server"
