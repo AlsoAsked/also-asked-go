@@ -321,6 +321,36 @@ jobs:
       # END template: install-tools
       - name: Build and vet the examples module
         run: mise run examples
+  # The sandbox smoke test, on the Go floor. A skipped run (too few credits or requests left) exits 0 with a
+  # sandbox-smoke-skipped annotation, which the release task reads as not run. The key reaches only the last step.
+  smoke:
+    name: sandbox smoke
+    environment: sandbox
+    # BEGIN template: runner
+    runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
+    timeout-minutes: 15
+    # END template: runner
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      # BEGIN template: checkout
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      # END template: checkout
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          check-latest: true
+          # No caches in SDK CI (plan section 4.1).
+          cache: false
+      - name: Sandbox smoke
+        env:
+          ALSOASKED_API_KEY: ${{ secrets.ALSOASKED_API_KEY }}
+        run: go run ./internal/cmd/smoke
   # BEGIN template: ci-passed
   ci-passed:
     name: ci-passed
@@ -344,3 +374,4 @@ jobs:
       - apidiff
       - names
       - examples
+      - smoke

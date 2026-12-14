@@ -84,6 +84,23 @@ run = [
   "go mod tidy -diff",
 ]
 
+[tasks.smoke]
+description = "The sandbox smoke suite; skips without a sandbox key in ALSOASKED_API_KEY, or when its credits or rate limit are low (-release fails instead)"
+run = 'if [ -n "${ALSOASKED_API_KEY:-}" ]; then go run ./internal/cmd/smoke; else echo "ALSOASKED_API_KEY is not set: the sandbox smoke test is skipped"; fi'
+
+[tasks.release]
+description = "Check the release preconditions, including a smoke test that ran, and push the annotated tag: mise run release vX.Y.Z"
+run = "python3 conformance/ci/release/release.py"
+
+# The weekly SDK health workflow in the conformance repo runs the health:* tasks.
+[tasks."health:smoke"]
+description = "The sandbox smoke suite, failing when ALSOASKED_API_KEY is missing or the sandbox is below its thresholds (the weekly health run)"
+run = "go run ./internal/cmd/smoke -release"
+
+[tasks."health:audit"]
+description = "govulncheck on the module: it has no dependencies, so this covers the standard library of the newest patch release"
+run = "govulncheck ./..."
+
 [tasks.check]
 description = "Run every check CI runs on a push"
 depends = ["lint", "test", "vuln", "apidiff", "names", "examples"]
