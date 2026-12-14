@@ -140,14 +140,19 @@ func asTexts(v any) []string {
 	return out
 }
 
-// parseTimestamp reads a wire timestamp: only an RFC 3339 date-time with Z or
-// a numeric offset that names a real date and time, converted to UTC with its
-// fraction truncated to nanoseconds.
+// parseTimestamp reads a wire timestamp that was decoded into a tree.
 func parseTimestamp(v any) (time.Time, bool) {
 	text, ok := v.(string)
 	if !ok {
 		return time.Time{}, false
 	}
+	return parseTimestampText(text)
+}
+
+// parseTimestampText reads a wire timestamp: only an RFC 3339 date-time with Z
+// or a numeric offset that names a real date and time, converted to UTC with
+// its fraction truncated to nanoseconds.
+func parseTimestampText(text string) (time.Time, bool) {
 	m := rfc3339Timestamp.FindStringSubmatch(text)
 	if m == nil {
 		return time.Time{}, false

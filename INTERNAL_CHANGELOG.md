@@ -8,6 +8,16 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- The typed decoders (`wire.go`): unexported wire structs for a search, a history page, the account and a v1.1
+  webhook body, with lenient field types whose `UnmarshalJSON` never fails (`optText`, `optBool`, `optFloat`,
+  `lenInt`, `lenTime`: `encoding/json` allocates a pointer before it finds a type mismatch and refuses `52.0`, so
+  plain `*string` fields and `int64` fields would not match the contract) and a `queries` pointer that keeps "the
+  API sent queries" for `IsComplete`. `readSearch`, `readPage`, `readAccount` and `readWebhook` decode with one
+  `json.Unmarshal` and map once to the public models. Nothing calls them yet: `decode_differential_test.go`
+  decodes 903 bodies (every reply body of the conformance scenarios, the webhook vectors and recorded bodies, the
+  sample body and about 100 hand-written ones that give each field the wrong type) with the typed and the tree
+  decoders and requires the same models or the same refusal. The one known difference is that `encoding/json`
+  matches object keys without regard to case (`"ID"` reads as `id`), which the tree decoder does not.
 - `memory_test.go`: `TestDecodeMemoryReport`, skipped unless `ALSOASKED_MEMORY_REPORT` is set, generates a depth-3
   search body at test time (`ALSOASKED_MEMORY_TERMS`, default 1,000, times `ALSOASKED_MEMORY_BRANCH`, default 8) and
   logs `GetSearch`'s peak heap above the baseline (`runtime/metrics`), the bytes allocated and the time. Before the
