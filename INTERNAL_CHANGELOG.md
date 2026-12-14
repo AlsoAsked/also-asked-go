@@ -140,6 +140,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- The `PerformSearch` doc's paragraph on errors that carry a `SearchID` is three short paragraphs, not one long
+  sentence with nested parentheses.
 - `CHANGELOG.md` lists only "Initial release" again: the earlier bullets for the contract-v1.6.0 corrections (a poll
   error of `PerformSearch` is not retryable, `SearchWaitTimeoutError.Unwrap`, the already-passed deadline) described
   changes to behaviour that was never released, so they don't belong in the notes of the first release.
