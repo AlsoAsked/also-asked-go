@@ -34,6 +34,8 @@ run = [
   # An empty GH_TOKEN makes zizmor try (and fail) to authenticate even offline.
   '[ -n "${GH_TOKEN:-}" ] || unset GH_TOKEN; [ -n "${GITHUB_TOKEN:-}" ] || unset GITHUB_TOKEN; zizmor --offline --config conformance/shared/zizmor.yml .',
   "typos --config conformance/shared/_typos.toml",
+  # yamllint on the tracked YAML outside .github/workflows, installed once with hashes into a throwaway venv.
+  '[ -x .cache/yamllint-venv/bin/yamllint ] || { python3 -m venv .cache/yamllint-venv && .cache/yamllint-venv/bin/pip install --quiet --disable-pip-version-check --require-hashes -r conformance/shared/yamllint-requirements.txt; }; .cache/yamllint-venv/bin/yamllint --strict -c conformance/shared/.yamllint $(git ls-files "*.yml" "*.yaml" ":!:.github/workflows")',
   "rumdl check --config conformance/shared/.rumdl.toml .",
   "vale sync",
   "vale README.md CHANGELOG.md",

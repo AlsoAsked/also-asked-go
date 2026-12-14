@@ -8,6 +8,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- yamllint in `lint`, on the tracked YAML outside `.github/workflows` (plan section 4.1), installed with hashes into a
+  throwaway venv under `.cache/`, as the TypeScript SDK does.
 - Three fuzz targets, `FuzzDecodeResponse`, `FuzzDecodeWebhook` and `FuzzVerifyWebhook` in `fuzz_test.go`, which
   `go test` runs on their seed corpus (the agent that added them forgot their entry in 13d99ab).
 - The release workflow runs the `gh` of `mise.lock` (the shared `install-gh` block) and the release notes carry the
