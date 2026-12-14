@@ -41,7 +41,7 @@ run = [
   "python3 conformance/tools/sync_shared.py --check .",
   "python3 conformance/ci/release/check_template.py .",
   "python3 conformance/tools/readme_check.py README.md --language go --pre-release",
-  "python3 conformance/tools/snippets.py check --language go --target README.md --no-coverage",
+  "python3 conformance/tools/snippets.py check --language go --target README.md",
   "go run ./internal/cmd/genlocales -check",
   "golangci-lint config verify",
   "golangci-lint fmt --diff",

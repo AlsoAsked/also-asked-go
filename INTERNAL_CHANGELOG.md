@@ -29,6 +29,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   port and has the mock server deliver a valid, a tampered, a stale, an empty, an other-environment and a large event.
   `mise run examples:test` runs the handler tests, `mise run snippets` copies the example regions into the README, and
   the CI `examples` job runs the three, with Python 3.11 from `actions/setup-python` for the mock server.
+- The full example set in the nested `examples` module: 25 programs under `core/`, `jobs/goroutines` and
+  `serverless/lambda`, each with one snippet region and, where it runs against the mock server, its expected output in
+  `examples/expected/`; the `net/http`, chi and gin webhook handlers, each with a test that delivers a valid, a
+  tampered, a stale, an other-environment, an empty and a malformed event (`examples/internal/webhooktest`); and
+  `examples/README.md`, the index. chi v5.5.0 and gin v1.12.0 are in `examples/go.mod` only.
 
 ### Changed
 
@@ -76,6 +81,12 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
     `*WebhookMalformedBodyError`, the webhook check order and signing-key rule, and `SearchInputs.Options`, which never
     holds the idempotency key. `SampleWebhookBody` is a live search, as the suite's sample body is, not a sandbox one.
   - The `configuration` example says why it turns retries off, as `snippets.py check` asks since contract v1.1.19.
+- The README is in its final form: the `safe_resend` region, the webhook rules (v1 bodies, the status for each webhook
+  error, the whole-body buffering), the blocking times and network notes, and no mention of the stub. The `net/http`
+  handler takes `startedHere`, so a version 1 body is queued only for a search this app started, and the handlers
+  print `Queued search <id>` where the runner reads it. The `handle_errors`, `start_and_wait` and `configuration`
+  examples changed to fit the mock sessions. `mise run lint` runs the snippet check with its concept coverage, no
+  longer with `--no-coverage`.
 
 ### Fixed
 
