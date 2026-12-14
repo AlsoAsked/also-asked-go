@@ -140,6 +140,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- `CHANGELOG.md` lists only "Initial release" again: the earlier bullets for the contract-v1.6.0 corrections (a poll
+  error of `PerformSearch` is not retryable, `SearchWaitTimeoutError.Unwrap`, the already-passed deadline) described
+  changes to behaviour that was never released, so they don't belong in the notes of the first release.
 - The conformance submodule moves from contract-v1.3.4 to the contract-v1.4.0 tag, which requires the pinned `gh`
   block in a tag-is-publish `release.yml` (this one has it) and corrects v1.3.4's class to a minor.
 - The conformance submodule moves from contract-v1.4.0 to the contract-v1.5.0 tag, a correction (a minor) that adds
