@@ -4,9 +4,12 @@ package webhooktest
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	alsoasked "github.com/AlsoAsked/also-asked-go"
@@ -81,4 +84,26 @@ func Run(t *testing.T, newHandler Constructor) {
 			}
 		})
 	}
+
+	t.Run("unreadable body", func(t *testing.T) {
+		client, err := alsoasked.NewClient("aa-live-00000000000000000000000000000000")
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobs := make(chan string, 10)
+		handler := newHandler(client, func(string) bool { return false }, jobs)
+
+		request := httptest.NewRequest(http.MethodPost, Path, io.NopCloser(iotest.ErrReader(errors.New("connection reset"))))
+		request.Header = alsoaskedtest.SignWebhookForTesting(body, SigningKey, time.Now())
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+
+		// Any error that is not one of the three webhook errors is the body's read error: 500.
+		if recorder.Code != http.StatusInternalServerError {
+			t.Errorf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
+		}
+		if len(jobs) != 0 {
+			t.Errorf("queued %d searches, want none", len(jobs))
+		}
+	})
 }

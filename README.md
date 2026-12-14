@@ -205,6 +205,7 @@ func webhookErrorStatus(err error) int {
 		log.Printf("webhook body too large: %v", err)
 		return http.StatusRequestEntityTooLarge
 	}
+	// Anything else is the body's read error, such as a client that hung up: answer 500, and the delivery is retried.
 	log.Printf("webhook error: %v", err)
 	return http.StatusInternalServerError
 }
