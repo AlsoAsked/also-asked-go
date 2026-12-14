@@ -331,6 +331,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   context that was cancelled before the call still returns its own `context.Canceled`, with no request and no
   message to say an attempt was sent. `notsent_test.go` covers `GetAccount`, `PerformSearch` and `StartSearch` with an
   expired deadline and a cancelled context.
+- `PerformSearch`'s doc no longer lists a poll's 429 among the errors that carry a `SearchID` and match
+  `ErrRateLimit`: a poll's 429 is waited out, and a time limit that cuts the wait is a `*SearchWaitTimeoutError`. The
+  other docs (`ErrRateLimit`, `APIError.Retryable`, `WithWaitTimeout`, the README) make no such claim.
 
 ### Fixed
 
