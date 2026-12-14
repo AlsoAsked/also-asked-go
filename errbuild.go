@@ -222,7 +222,12 @@ func (e *requestErrors) responseError(r *reply, ex *exchange) (*requestIdentity,
 	if !c.hasMessage {
 		message = untypedMessage(r, typed.object, retryAfter)
 	}
-	message += trailingHint(c, r, typed.object, retryAfter) + ex.knownSentence() + requestSuffix(identity, e.now())
+	// A not_found poll says the search is gone, so waiting for it would 404 again.
+	known := ex.knownSentence()
+	if typed.kind == "not_found" {
+		known = ""
+	}
+	message += trailingHint(c, r, typed.object, retryAfter) + known + requestSuffix(identity, e.now())
 	if state := ex.searchState(); state != nil {
 		state.rememberResponse(meta, identity)
 	}

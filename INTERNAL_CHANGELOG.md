@@ -345,6 +345,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   everywhere (`status := "unknown"`, then the status when it is set, as `list_searches` did), where the
   `if search.Status != nil` guard printed nothing. The expected outputs are identical; the README snippets are
   refreshed with `mise run snippets`.
+- A typed `not_found` `*APIError` (`ErrNotFound`) that `PerformSearch` raises after the search ID is known no longer
+  gets the "Search {id} was created…" sentence, since the search is gone and waiting for it would 404 again
+  (contract-v1.7.0, `lifecycle/poll-fails-after-retried-post#typed-404`); its `Retryable` stays false, and an untyped
+  404 and every other class keep the sentence. `responseError` drops it for `typed.kind == "not_found"`;
+  `searchknown_test.go` has a typed and an untyped 404 case, and `PerformSearch`'s doc says so.
 
 ### Fixed
 

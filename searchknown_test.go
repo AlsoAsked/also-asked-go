@@ -36,6 +36,7 @@ func TestPerformSearchPollErrorsAreNotRetryableAndSayTheSearchExists(t *testing.
 			{status: http.StatusBadGateway, header: http.Header{"Content-Type": {"text/html"}}, body: "<html>"},
 		},
 		"resets":      {{err: errors.New("connection reset")}, {err: errors.New("connection reset")}, {err: errors.New("connection reset")}},
+		"untyped 404": {{status: http.StatusNotFound, header: http.Header{"Content-Type": {"text/html"}}, body: "<html>"}},
 		"typed 404":   {jsonReply(http.StatusNotFound, `{"status":"not_found","message":"No such search."}`)},
 		"200 no JSON": {jsonReply(http.StatusOK, `not json`)},
 	}
@@ -49,7 +50,8 @@ func TestPerformSearchPollErrorsAreNotRetryableAndSayTheSearchExists(t *testing.
 				if err == nil {
 					t.Fatal("no error")
 				}
-				assertSearchKnown(t, err, true)
+				// A typed not_found says the search is gone, so it isn't told to wait for it.
+				assertSearchKnown(t, err, name != "typed 404")
 			})
 		})
 	}
