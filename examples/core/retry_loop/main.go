@@ -26,7 +26,9 @@ func main() {
 	for attempt := 1; ; attempt++ {
 		search, err := client.PerformSearch(context.Background(), terms, options)
 		if err == nil {
-			fmt.Printf("Search %s: %s\n", search.ID, *search.Status)
+			if search.Status != nil {
+				fmt.Printf("Search %s: %s\n", search.ID, *search.Status)
+			}
 			return
 		}
 		_, unknown := errors.AsType[*alsoasked.SearchOutcomeUnknownError](err)

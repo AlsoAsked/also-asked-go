@@ -54,7 +54,9 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Printf("Batch %d: %s %s\n", number, search.ID, *search.Status)
+		if search.Status != nil {
+			fmt.Printf("Batch %d: %s %s\n", number, search.ID, *search.Status)
+		}
 		if meta := search.Meta; meta != nil && meta.RateLimit != nil {
 			fmt.Printf("  %d requests left\n", meta.RateLimit.Remaining)
 			if meta.RateLimit.Remaining == 0 {

@@ -20,7 +20,9 @@ func main() {
 		var search *alsoasked.Search
 		search, err = client.PerformSearch(context.Background(), []string{"how to grow broad beans", ""}, nil)
 		if err == nil {
-			fmt.Printf("Search %s is %s\n", search.ID, *search.Status)
+			if search.Status != nil {
+				fmt.Printf("Search %s is %s\n", search.ID, *search.Status)
+			}
 			return
 		}
 	}

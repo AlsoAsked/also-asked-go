@@ -265,6 +265,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   error's message advises; it said only `StartSearch`.
 - The docs of the `terms` input of `PerformSearch` and `StartSearch` say the server trims each term, so send trimmed
   terms or trim before matching `Query.Term` to them (plan 2.3, R3-100), as `Query.Term`'s doc already did.
+- The README, twelve examples and four `Example*` functions no longer dereference `search.Status` or `summary.Status`
+  unguarded: `Status` is nil for a search the API sent without one (a non-deleted search whose queries are present
+  still counts as complete, `decoding/missing-fields-search`), and `PerformSearch` returns such a search, so the
+  print could panic. Each print sits behind `if search.Status != nil`, so the expected outputs of the examples are
+  unchanged; the README snippets were refreshed with `mise run snippets`.
 
 ### Fixed
 

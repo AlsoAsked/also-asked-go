@@ -26,7 +26,11 @@ func main() {
 			fmt.Printf("%s: deleted\n", summary.ID)
 			continue
 		}
-		fmt.Printf("%s: %s %s\n", summary.ID, *summary.Status, strings.Join(summary.Terms, ", "))
+		status := "unknown"
+		if summary.Status != nil {
+			status = string(*summary.Status)
+		}
+		fmt.Printf("%s: %s %s\n", summary.ID, status, strings.Join(summary.Terms, ", "))
 	}
 	fmt.Printf("Page %d of %d searches\n", page.Page, page.Total)
 	if meta := page.Meta; meta != nil && meta.RateLimit != nil {

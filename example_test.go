@@ -130,7 +130,7 @@ func ExampleClient_ListSearches() {
 		summary := &page.Results[index]
 		if summary.IsDeleted() {
 			fmt.Printf("%s: deleted\n", summary.ID)
-		} else {
+		} else if summary.Status != nil {
 			fmt.Printf("%s: %s\n", summary.ID, *summary.Status)
 		}
 	}
@@ -149,7 +149,9 @@ func ExampleClient_GetSearch() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(search.ID, *search.Status)
+	if search.Status != nil {
+		fmt.Println(search.ID, *search.Status)
+	}
 	for result := range search.ResultsDepthFirst() {
 		fmt.Println(result.Question)
 	}
@@ -199,7 +201,9 @@ func ExampleClient_StartSearch() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(search.ID, *search.Status, search.IsComplete())
+	if search.Status != nil {
+		fmt.Println(search.ID, *search.Status, search.IsComplete())
+	}
 	// Output: 9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba pending false
 }
 
@@ -216,7 +220,9 @@ func ExampleClient_WaitForSearch() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(search.ID, *search.Status)
+	if search.Status != nil {
+		fmt.Println(search.ID, *search.Status)
+	}
 	// Output: 9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba success
 }
 

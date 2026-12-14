@@ -55,7 +55,9 @@ func run(ctx context.Context, client *alsoasked.Client, queued searchJob) error 
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s: %s\n", search.ID, *search.Status)
+	if search.Status != nil {
+		fmt.Printf("%s: %s\n", search.ID, *search.Status)
+	}
 	return nil
 }
 

@@ -26,6 +26,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("%s: %s\n", search.ID, *search.Status)
+	if search.Status != nil {
+		fmt.Printf("%s: %s\n", search.ID, *search.Status)
+	}
 	// snippet:end
 }
