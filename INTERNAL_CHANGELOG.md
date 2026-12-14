@@ -34,6 +34,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   `examples/expected/`; the `net/http`, chi and gin webhook handlers, each with a test that delivers a valid, a
   tampered, a stale, an other-environment, an empty and a malformed event (`examples/internal/webhooktest`); and
   `examples/README.md`, the index. chi v5.5.0 and gin v1.12.0 are in `examples/go.mod` only.
+- `Example*` functions for every operation and helper of the names table that has a doc-comment example, in
+  `example_test.go` and `alsoaskedtest/example_test.go`. The ones that call the API read a local `httptest` server
+  with fixed bodies, so they need no network and their `// Output:` comments are exact.
 
 ### Changed
 
