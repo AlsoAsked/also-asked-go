@@ -133,6 +133,10 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 - `Example*` functions for every operation and helper of the names table that has a doc-comment example, in
   `example_test.go` and `alsoaskedtest/example_test.go`. The ones that call the API read a local `httptest` server
   with fixed bodies, so they need no network and their `// Output:` comments are exact.
+- The advisory `examples:vuln` mise task (govulncheck on the nested `examples/` module, which `vuln` doesn't scan) and
+  a step for it in the CI `examples` job, with `continue-on-error`, so a finding is a report and not a gate (plan
+  2.17). It reports GO-2026-7051 through `golang.org/x/net` v0.63.0, fixed in v0.64.0; `x/net` isn't bumped yet,
+  because v0.64.0 is under the seven-day dependency cooldown until 2026-12-15 21:49 UTC.
 
 ### Changed
 

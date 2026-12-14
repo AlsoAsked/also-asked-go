@@ -352,6 +352,10 @@ jobs:
       - name: Test the advisory webhook handlers
         continue-on-error: true
         run: mise run examples:test:advisory
+      # The examples' dependencies ship in no release, so a finding there is a report, never a gate.
+      - name: govulncheck on the examples module
+        continue-on-error: true
+        run: mise run examples:vuln
       - name: Set up Python for the mock server
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

@@ -154,6 +154,11 @@ description = "The tests of the advisory chi and gin handlers; CI runs them with
 dir = "examples"
 run = "go test -race -count=1 ./webhooks/chi ./webhooks/gin"
 
+[tasks."examples:vuln"]
+description = "govulncheck on the examples module, whose dependencies (chi, gin, x/net) ship nowhere; advisory, so CI runs it with continue-on-error"
+dir = "examples"
+run = "govulncheck ./..."
+
 [tasks."examples:run"]
 description = "Run every example and webhook handler against the conformance mock server; chi and gin are advisory (-write records the expected output)"
 run = "go run ./internal/cmd/runexamples -advisory chi,gin"
