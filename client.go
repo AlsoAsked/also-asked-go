@@ -282,7 +282,7 @@ func (c *Client) GetSearch(ctx context.Context, searchID string, opts ...Request
 	if err := validateSearchID(searchID); err != nil {
 		return nil, err
 	}
-	out, err := c.loop.request(ctx, c.newSpec(ctx, http.MethodGet, "/search/"+searchID))
+	out, err := c.loop.request(ctx, c.newSpec(ctx, http.MethodGet, searchPath(searchID)))
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +302,7 @@ func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...Requ
 	if err := validateSearchID(searchID); err != nil {
 		return nil, err
 	}
-	spec := c.newSpec(ctx, http.MethodDelete, "/search/"+searchID)
+	spec := c.newSpec(ctx, http.MethodDelete, searchPath(searchID))
 	spec.deleteSearchID = searchID
 	out, err := c.loop.request(ctx, spec)
 	if err != nil {

@@ -93,6 +93,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- Every search path is built by one `searchPath`, which percent-encodes the ID, so `GetSearch`, `DeleteSearch`, the
+  DELETE's confirming GET and the polls no longer build it four ways.
 - The development history moved from `CHANGELOG.md` to this file. `CHANGELOG.md` now lists only the changes users of the SDK need to know about, starting with "Initial release".
 - The conformance submodule moves to 234d219, the commit the contract-v1.0.0 tag will name.
 - The conformance submodule moves to b29858b, whose names table lists the stub's names, so the names check reports

@@ -75,6 +75,12 @@ func copySearchInputs(terms []string, options *SearchOptions) SearchInputs {
 	return SearchInputs{Terms: append([]string(nil), terms...), Options: sent}
 }
 
+// searchPath returns the path of a search, with its ID percent-encoded: a
+// validated ID needs no encoding, and one the server sent is never trusted to.
+func searchPath(searchID string) string {
+	return "/search/" + url.PathEscape(searchID)
+}
+
 // validateSearchID checks a search ID before it reaches the URL path.
 func validateSearchID(searchID string) error {
 	if searchID == "" {
@@ -241,7 +247,7 @@ func (c *Client) wait(
 				return nil, err
 			}
 		}
-		spec := c.newSpec(ctx, http.MethodGet, "/search/"+url.PathEscape(searchID))
+		spec := c.newSpec(ctx, http.MethodGet, searchPath(searchID))
 		spec.search = &searchCall{state: state, poll: true}
 		spec.idempotencyKey = state.idempotencyKey
 		spec.waitBound = waitBound
