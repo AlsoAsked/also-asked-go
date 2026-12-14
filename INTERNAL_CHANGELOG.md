@@ -8,6 +8,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- The packaging test, `mise run package` (`runexamples -package`): it builds the module zip from the tracked files of
+  the root module, serves it from a file proxy to a clean consumer module that holds a copy of the quick start, and runs
+  that against the mock server. The `package (Go 1.26)` CI job runs it on the floor.
 - yamllint in `lint`, on the tracked YAML outside `.github/workflows` (plan section 4.1), installed with hashes into a
   throwaway venv under `.cache/`, as the TypeScript SDK does.
 - Three fuzz targets, `FuzzDecodeResponse`, `FuzzDecodeWebhook` and `FuzzVerifyWebhook` in `fuzz_test.go`, which
@@ -103,9 +106,6 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 - `version.go` with the unexported `const version` the release task reads (`0.0.0` until the first release), and
   the unexported `userAgent`, which builds `also-asked-go/<version> (go/<Go version>)` and a test of its form
   against the contract's User-Agent pattern.
-- The packaging test, `mise run package` (`runexamples -package`): it builds the module zip from the tracked files of
-  the root module, serves it from a file proxy to a clean consumer module that holds a copy of the quick start, and runs
-  that against the mock server. The `package (Go 1.26)` CI job runs it on the floor.
 - The sandbox smoke test, `internal/cmd/smoke`, with the `smoke` and `health:smoke` mise tasks and the `sandbox
   smoke` CI job that the release task requires on the commit it tags. It counts the requests of its injected client,
   skips with a `sandbox-smoke-skipped` annotation when credits or the rate limit are low, and fails under `-release`.
