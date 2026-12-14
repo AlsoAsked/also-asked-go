@@ -270,6 +270,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   still counts as complete, `decoding/missing-fields-search`), and `PerformSearch` returns such a search, so the
   print could panic. Each print sits behind `if search.Status != nil`, so the expected outputs of the examples are
   unchanged; the README snippets were refreshed with `mise run snippets`.
+- Each `Example*` function that builds its client with the hidden `newExampleClient()` says in a comment that the
+  client is built as in the README but pointed at a local test server, which godoc shows; they still run offline.
 
 ### Fixed
 

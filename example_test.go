@@ -108,6 +108,7 @@ func newExampleClient() *alsoasked.Client {
 
 // ExampleClient_GetAccount reads the plan and the credits of the account.
 func ExampleClient_GetAccount() {
+	// Built as in the README, but pointed at a local test server.
 	client := newExampleClient()
 
 	account, err := client.GetAccount(context.Background())
@@ -120,6 +121,7 @@ func ExampleClient_GetAccount() {
 
 // ExampleClient_ListSearches reads one page of the search history.
 func ExampleClient_ListSearches() {
+	// Built as in the README, but pointed at a local test server.
 	client := newExampleClient()
 
 	page, err := client.ListSearches(context.Background(), 1, 2)
@@ -143,6 +145,7 @@ func ExampleClient_ListSearches() {
 
 // ExampleClient_GetSearch gets a search and prints every question.
 func ExampleClient_GetSearch() {
+	// Built as in the README, but pointed at a local test server.
 	client := newExampleClient()
 
 	search, err := client.GetSearch(context.Background(), "9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba")
@@ -163,6 +166,7 @@ func ExampleClient_GetSearch() {
 
 // ExampleClient_DeleteSearch deletes a search from the search history.
 func ExampleClient_DeleteSearch() {
+	// Built as in the README, but pointed at a local test server.
 	client := newExampleClient()
 
 	meta, err := client.DeleteSearch(context.Background(), "9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba")
@@ -176,6 +180,7 @@ func ExampleClient_DeleteSearch() {
 // ExampleClient_PerformSearch performs a search with options and waits for
 // it.
 func ExampleClient_PerformSearch() {
+	// Built as in the README, but pointed at a local test server.
 	client := newExampleClient()
 
 	search, err := client.PerformSearch(
@@ -195,6 +200,7 @@ func ExampleClient_PerformSearch() {
 // ExampleClient_StartSearch starts a search and returns before it is
 // complete.
 func ExampleClient_StartSearch() {
+	// Built as in the README, but pointed at a local test server.
 	client := newExampleClient()
 
 	search, err := client.StartSearch(context.Background(), []string{"When to plant out broad beans?"}, nil)
@@ -209,6 +215,7 @@ func ExampleClient_StartSearch() {
 
 // ExampleClient_WaitForSearch waits for a search that was started earlier.
 func ExampleClient_WaitForSearch() {
+	// Built as in the README, but pointed at a local test server.
 	client := newExampleClient()
 	ctx := context.Background()
 
@@ -228,6 +235,7 @@ func ExampleClient_WaitForSearch() {
 
 // ExampleClient_IterateSearches loops over the whole search history.
 func ExampleClient_IterateSearches() {
+	// Built as in the README, but pointed at a local test server.
 	client := newExampleClient()
 
 	for summary, err := range client.IterateSearches(context.Background(), 1, 100) {
@@ -244,6 +252,7 @@ func ExampleClient_IterateSearches() {
 // ExampleClient_NewIdempotencyKey creates a key before the call and passes it
 // to the search.
 func ExampleClient_NewIdempotencyKey() {
+	// Built as in the README, but pointed at a local test server.
 	client := newExampleClient()
 
 	// Create the key once, store it with the job, and pass it every time the job runs.
@@ -302,6 +311,7 @@ func ExampleSearch_IsComplete() {
 
 // ExampleSearch_IsDeleted gets a search that was deleted.
 func ExampleSearch_IsDeleted() {
+	// Built as in the README, but pointed at a local test server.
 	client := newExampleClient()
 
 	search, err := client.GetSearch(context.Background(), "5S8YdxC3vq9M5zF1Vb4Xh3zylpfZgIba")
