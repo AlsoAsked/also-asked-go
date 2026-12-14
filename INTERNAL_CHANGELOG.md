@@ -354,6 +354,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   class's own message ("The call's time limit passed before a response arrived.") already says (contract-v1.7.0,
   `lifecycle/deadline-passed-before-first-attempt`); `notsent_test.go` checks the whole sentence after the class's
   message.
+- `SearchWaitTimeoutError.Unwrap` returns `context.DeadlineExceeded` when the caller's context deadline ended the wait
+  and nil when `WithWaitTimeout` did, and its docs never offer `context.Canceled` for this type: a cancel during a
+  wait returns the context's own error (contract-v1.7.0, which corrects the v1.6.0 row
+  `member.SearchWaitTimeoutError.unwrap`). The code names the deadline explicitly instead of passing on whatever
+  context error it holds; `waittimeout_test.go` keeps checking both cases and that `Canceled` never matches.
 
 ### Fixed
 

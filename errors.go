@@ -395,8 +395,9 @@ func (e *SearchOutcomeUnknownError) Unwrap() error {
 // the search was still running. The search is still running: call
 // [Client.WaitForSearch] with SearchID, and don't perform it again. Unwrap
 // returns [context.DeadlineExceeded] when ctx's deadline ended the wait, so
-// [errors.Is] sees it, and nil when [WithWaitTimeout] did. A cancel during a
-// wait isn't this error: the call returns ctx's own error, [context.Canceled].
+// [errors.Is] sees it, and nil when [WithWaitTimeout] did. It never returns
+// [context.Canceled]: a cancel during a wait isn't this error, the call returns
+// ctx's own error.
 type SearchWaitTimeoutError struct {
 	// SearchID is the search that is still running.
 	SearchID string
@@ -428,11 +429,14 @@ func (e *SearchWaitTimeoutError) Error() string {
 }
 
 // Unwrap returns [context.DeadlineExceeded] when the caller's context deadline
-// ended the wait, so [errors.Is] sees it, and nil when [WithWaitTimeout] did. A
-// cancel during a wait never gives this error: the call returns ctx's own
-// [context.Canceled].
+// ended the wait, so [errors.Is] sees it, and nil when [WithWaitTimeout] did.
+// It never returns [context.Canceled]: a cancel during a wait gives the
+// context's own error, not this one.
 func (e *SearchWaitTimeoutError) Unwrap() error {
-	return e.ctxErr
+	if errors.Is(e.ctxErr, context.DeadlineExceeded) {
+		return context.DeadlineExceeded
+	}
+	return nil
 }
 
 // SearchDeletedError means the wait calls saw the search deleted.
