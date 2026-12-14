@@ -362,9 +362,11 @@ func (c *Client) PerformSearch(
 //
 // No usable response from POST /search after an ambiguous attempt is a
 // [*SearchOutcomeUnknownError]: the search may have been created and charged.
-// To get it without paying twice, call StartSearch again with the same terms in
-// the same order, the same options and SearchOptions.IdempotencyKey set to the
-// error's IdempotencyKey, before its RetryBefore.
+// To get it without paying twice, call StartSearch or PerformSearch again with
+// the same terms in the same order, the same options and
+// SearchOptions.IdempotencyKey set to the error's IdempotencyKey, before its
+// RetryBefore: StartSearch returns the search at once, PerformSearch replays it
+// and waits for it, which is what the error's message advises.
 //
 // Worst case under the defaults: about 2.8 minutes to the last response
 // headers, the 15-second budget of an idempotency_key_in_progress 409 included.

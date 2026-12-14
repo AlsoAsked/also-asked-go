@@ -260,6 +260,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
   `Retryable` is true or it matches `ErrServer` (a poll's 429 or typed 500, the contract's
   `lifecycle/poll-three-typed-500`): send nothing again and call `WaitForSearch` with that `SearchID`. The behaviour
   is unchanged: `Retryable` is still set from the response alone, as the scenario expects.
+- `StartSearch`'s doc says the safe resend after a `SearchOutcomeUnknownError` works with `StartSearch` or
+  `PerformSearch` (same terms, options and key), and that `PerformSearch` replays the search and waits for it, as the
+  error's message advises; it said only `StartSearch`.
 
 ### Fixed
 
