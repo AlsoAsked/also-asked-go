@@ -328,9 +328,11 @@ func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...Requ
 // complete search, which can hold failed queries, or an error.
 //
 // terms is a non-empty ordered list; the SDK never trims, deduplicates or
-// rewrites terms. Identical terms are sent as given, and the server refuses
-// them with an [*APIError] matching [ErrValidation] on terms. options may be
-// nil.
+// rewrites terms. The server trims whitespace and invisible characters at the
+// start and end of each term, so send trimmed terms, or trim them before
+// matching [Query.Term] to your terms. Identical terms are sent as given, and
+// the server refuses them with an [*APIError] matching [ErrValidation] on
+// terms. options may be nil.
 //
 // No usable response from POST /search after an ambiguous attempt is a
 // [*SearchOutcomeUnknownError]: the search may have been created and charged.
@@ -356,9 +358,12 @@ func (c *Client) PerformSearch(
 //
 // StartSearch creates a search with async (POST /search) and returns at once:
 // the search isn't complete. Get the outcome from a webhook or
-// [Client.WaitForSearch]. terms is a non-empty ordered list, sent as given:
-// identical terms get an [*APIError] matching [ErrValidation]. options may be
-// nil. [WithWaitTimeout] doesn't apply: StartSearch has no wait limit.
+// [Client.WaitForSearch]. terms is a non-empty ordered list, sent as given: the
+// SDK never trims it, and the server trims whitespace and invisible characters
+// at the start and end of each term, so send trimmed terms, or trim them before
+// matching [Query.Term] to your terms. Identical terms get an [*APIError]
+// matching [ErrValidation]. options may be nil. [WithWaitTimeout] doesn't
+// apply: StartSearch has no wait limit.
 //
 // No usable response from POST /search after an ambiguous attempt is a
 // [*SearchOutcomeUnknownError]: the search may have been created and charged.

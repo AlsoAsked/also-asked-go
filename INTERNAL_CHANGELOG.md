@@ -263,6 +263,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 - `StartSearch`'s doc says the safe resend after a `SearchOutcomeUnknownError` works with `StartSearch` or
   `PerformSearch` (same terms, options and key), and that `PerformSearch` replays the search and waits for it, as the
   error's message advises; it said only `StartSearch`.
+- The docs of the `terms` input of `PerformSearch` and `StartSearch` say the server trims each term, so send trimmed
+  terms or trim before matching `Query.Term` to them (plan 2.3, R3-100), as `Query.Term`'s doc already did.
 
 ### Fixed
 
