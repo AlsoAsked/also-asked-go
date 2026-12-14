@@ -1,0 +1,6 @@
+[
+  {
+    "id": "requests/malformed-idempotency-key",
+    "reason": "Step s1 passes an empty idempotencyKey and expects InvalidArgumentError, but in Go SearchOptions.IdempotencyKey of \"\" means generate one (the frozen doc comment), so the call is valid. Contract finding for the conformance repo: give Go its own step list, or make the empty key an onlyFor step. Skips are forbidden from 1.0.0."
+  }
+]

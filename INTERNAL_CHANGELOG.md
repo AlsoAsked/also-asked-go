@@ -8,6 +8,21 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- The conformance runner, in `conformance*_test.go` (package `alsoasked`, every top-level name prefixed `cf` so it
+  never clashes with the library's own). `TestConformanceScenarios` plays every scenario and case of the pinned
+  contract twice: in process, inside a `testing/synctest` bubble set to the scenario's start, against a scripted
+  `http.RoundTripper` that checks the method, path, exact query, required, forbidden and once-only headers, the body
+  with the request manifest's JSON types, the `Idempotency-Key` relations, the windows and the time-to-headers limit
+  on the virtual clock and models resets, timeouts, truncated bodies and body gaps; and through the mock server on a
+  manual virtual clock, with a child test process for the scenario that sets `HTTPS_PROXY`. A cancel step cancels the
+  call's context at its virtual time, and a `deadline` argument is a context that reports a virtual `Deadline()`.
+  `TestConformanceWebhookVectors` runs the vectors through the raw and request forms. The results file
+  (`.cache/conformance-results.json`, or `ALSOASKED_RESULTS`) carries a trace for every in-process pass.
+  `ALSOASKED_PASSES` (`in-process` by default, `socket`, `wire`) picks the passes. Tests of the runner itself cover
+  the transport's checks and faults, the lanes, the manual clock, the matcher and the contract's checker vectors, and
+  the missing-fixtures test fails in CI and skips elsewhere. Go meets every runtime condition of the manifest, so it
+  claims none. `conformance-skips.json` holds one skip, `requests/malformed-idempotency-key`, whose empty key means
+  "generate one" in Go.
 - Unit tests for the untyped and Cloudflare error messages, the retryable flag of each typed error, the webhook
   error messages, a replayed POST's meta, a deleted replay and a poll's 429 sleep.
 - `VerifyWebhook` and `VerifyWebhookRequest` with the fixed check order, the v1 body normalisation and the body cap,
