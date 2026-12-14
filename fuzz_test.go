@@ -35,11 +35,7 @@ func FuzzDecodeResponseBodies(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, body []byte) {
-		wire, err := parseJSON(body)
-		if err != nil {
-			return
-		}
-		if search, err := decodeSearch(wire, nil); err == nil {
+		if search, err := readSearch(body, nil); err == nil {
 			_ = search.IsComplete()
 			_ = search.IsDeleted()
 			depthFirst := 0
@@ -55,12 +51,12 @@ func FuzzDecodeResponseBodies(f *testing.F) {
 				t.Errorf("ResultsDepthFirst yielded %d results of %d", depthFirst, total)
 			}
 		}
-		if page, err := decodePage(wire, nil); err == nil {
+		if page, err := readPage(body, nil); err == nil {
 			for index := range page.Results {
 				_ = page.Results[index].IsDeleted()
 			}
 		}
-		_, _ = decodeAccount(wire, nil)
+		_, _ = readAccount(body, nil)
 	})
 }
 
@@ -76,7 +72,7 @@ func FuzzDecodeWebhookBody(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, body []byte) {
-		event, err := decodeWebhook(body)
+		event, err := readWebhook(body)
 		if err != nil {
 			return
 		}

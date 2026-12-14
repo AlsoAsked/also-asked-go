@@ -122,7 +122,7 @@ func TestTimestampsDecodeOnlyFromRFC3339(t *testing.T) {
 		"2026-12-01T00:30:00+01:00":         utc(2026, 11, 30, 23, 30, 0, 0),
 	}
 	for text, want := range valid {
-		got, ok := parseTimestamp(text)
+		got, ok := parseTimestampText(text)
 		if !ok || !got.Equal(want) || got.Location() != time.UTC {
 			t.Errorf("%q: got %v, %v", text, got, ok)
 		}
@@ -134,11 +134,12 @@ func TestTimestampsDecodeOnlyFromRFC3339(t *testing.T) {
 		"0000-12-01T12:00:00Z", "2026-12-01T12:00:00.Z", "2026-12-01T12:00:00+0530", "1796126400",
 		"2026-12-01T12:00:00+01:60", "2026-12-01T12:00:00+01:99", "2026-12-01T12:00:00-00:60",
 	} {
-		if got, ok := parseTimestamp(text); ok {
+		if got, ok := parseTimestampText(text); ok {
 			t.Errorf("%q decoded to %v", text, got)
 		}
 	}
-	if _, ok := parseTimestamp(12.5); ok {
+	var anyNumber lenTime
+	if err := anyNumber.UnmarshalJSON([]byte(`12.5`)); err != nil || anyNumber.ok {
 		t.Error("a number decoded as a timestamp")
 	}
 }
@@ -146,11 +147,10 @@ func TestTimestampsDecodeOnlyFromRFC3339(t *testing.T) {
 // TestDecodingIsLenient checks that decoding is lenient.
 func TestDecodingIsLenient(t *testing.T) {
 	t.Parallel()
-	wire := mustParseJSON(t, `{"id":"s1","language":null,"region":7,"status":"weird","deleted":"yes","depth":2.0,"cached":null,
+	search, err := readSearch([]byte(`{"id":"s1","language":null,"region":7,"status":"weird","deleted":"yes","depth":2.0,"cached":null,
 		"created_at":"nonsense","updated_at":5,"unknown":{"a":1},"latitude":51.5,"longitude":null,
 		"queries":[{"term":"a","status":null,"results":null,"language_fallback":"x"},{"term":4,"results":[{"position":[1,"x",2.0],
-		"results":null,"ai_overview_hrefs":null}]}]}`)
-	search, err := decodeSearch(wire, nil)
+		"results":null,"ai_overview_hrefs":null}]}]}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,30 +173,21 @@ func TestDecodingIsLenient(t *testing.T) {
 	}
 
 	for _, bad := range []string{`{}`, `{"id":null}`, `{"id":1}`, `[]`, `"x"`} {
-		if _, decodeErr := decodeSearch(mustParseJSON(t, bad), nil); !errors.Is(decodeErr, errDecode) {
+		if _, decodeErr := readSearch([]byte(bad), nil); !errors.Is(decodeErr, errDecode) {
 			t.Errorf("%s: err = %v", bad, decodeErr)
 		}
 	}
-	if _, pageErr := decodePage(mustParseJSON(t, `{"results":[{"id":"a"},{"name":"x"}]}`), nil); !errors.Is(pageErr, errDecode) {
+	if _, pageErr := readPage([]byte(`{"results":[{"id":"a"},{"name":"x"}]}`), nil); !errors.Is(pageErr, errDecode) {
 		t.Errorf("an item without id: %v", pageErr)
 	}
-	page, err := decodePage(mustParseJSON(t, `{"results":null,"total":"9"}`), nil)
+	page, err := readPage([]byte(`{"results":null,"total":"9"}`), nil)
 	if err != nil || len(page.Results) != 0 || page.Total != 0 || page.Page != 0 {
 		t.Errorf("page = %+v, err = %v", page, err)
 	}
-	account, err := decodeAccount(mustParseJSON(t, `{"id":"a","credits":null,"web_credits":1.0,"api_credits":9007199254740993}`), nil)
+	account, err := readAccount([]byte(`{"id":"a","credits":null,"web_credits":1.0,"api_credits":9007199254740993}`), nil)
 	if err != nil || account.Credits != 0 || account.PlanCredits != 1 || account.PayAsYouGoCredits != 9007199254740993 {
 		t.Errorf("account = %+v, err = %v", account, err)
 	}
-}
-
-func mustParseJSON(t *testing.T, text string) any {
-	t.Helper()
-	value, err := parseJSON([]byte(text))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return value
 }
 
 // TestParseJSONRefusesWhatIsNotJSONText checks that parse J S O N refuses

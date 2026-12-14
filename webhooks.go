@@ -145,7 +145,7 @@ func verifyBytes(rawBody []byte, headers http.Header, signingKey string, setting
 	if age > webhookTolerance*time.Second || age < -webhookTolerance*time.Second {
 		return nil, &WebhookVerificationError{Reason: WebhookVerificationReasonTimestampOutsideTolerance}
 	}
-	event, err := decodeWebhook(rawBody)
+	event, err := readWebhook(rawBody)
 	if err != nil {
 		return nil, &WebhookMalformedBodyError{}
 	}

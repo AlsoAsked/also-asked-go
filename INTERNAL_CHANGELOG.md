@@ -108,6 +108,16 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- Every model body (`GetAccount`, `ListSearches`, `GetSearch`, the polls, the POST's search and a v1.1 webhook
+  body) is decoded by the typed wire structs of `wire.go` with one `json.Unmarshal` and mapped once to the public
+  models, where each body went through a generic `map[string]any` tree before. A tree costs about eight times the
+  body: on a 68 MB depth-3 body (230 terms, 134,320 results) `GetSearch` peaked at 555 MB and allocated 919 MB;
+  now 220 MB (3.2×) and 522 MB, in 0.5 s instead of 0.9 s. On a 300 MB body (1,000 terms, 584,000 results, the
+  README's "about 250 MB" figure) it peaked at 2,380 MB in 3.8 s; now 998 MB (3.3×) in 2.5 s. What is left is the
+  body, the wire tree and the models, all live at the end of the decoding; only a streaming decoder would go lower.
+  The tree decoders moved to `decode_reference_test.go` as the oracle of the differential test and kept
+  `parseJSON` for error bodies and for the v1 webhook normalisation, which is normalised on a tree and then decoded
+  as a search. `FuzzDecodeResponseBodies` and `FuzzDecodeWebhookBody` fuzz the typed decoders.
 - Doc comments: `PerformSearch`, `WithRequestTimeout` and `WithWaitTimeout` name every trigger of the async POST
   (a ctx deadline, a request timeout or a wait timeout below about 100 seconds) and what it costs a one-term
   search; `IterateSearches` gives its blocking time; `WithBaseURL` says the environment is still read from the key's

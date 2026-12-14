@@ -171,7 +171,7 @@ func (c *Client) GetAccount(ctx context.Context, opts ...RequestOption) (*Accoun
 	if err != nil {
 		return nil, err
 	}
-	return decodeBody(c.errs, out, "", decodeAccount)
+	return decodeBody(c.errs, out, "", readAccount)
 }
 
 // ListSearches returns one page of the search history, newest first (GET
@@ -203,7 +203,7 @@ func (c *Client) ListSearches(ctx context.Context, page, count int, opts ...Requ
 	if err != nil {
 		return nil, err
 	}
-	return decodeBody(c.errs, out, "", decodePage)
+	return decodeBody(c.errs, out, "", readPage)
 }
 
 // IterateSearches yields every search in the search history, newest first,
@@ -289,7 +289,7 @@ func (c *Client) GetSearch(ctx context.Context, searchID string, opts ...Request
 	if err != nil {
 		return nil, err
 	}
-	return decodeBody(c.errs, out, "", decodeSearch)
+	return decodeBody(c.errs, out, "", readSearch)
 }
 
 // DeleteSearch deletes a search from the search history (DELETE /search/{id})

@@ -159,13 +159,11 @@ func waitLimit(opts []WaitOption) (waitSettings, error) {
 // an UnexpectedResponseError. resendKey names the key a POST must be resent
 // with.
 func decodeBody[T any](
-	errs *requestErrors, out *outcome, resendKey string, decode func(any, *ResponseMeta) (*T, error),
+	errs *requestErrors, out *outcome, resendKey string, decode func([]byte, *ResponseMeta) (*T, error),
 ) (*T, error) {
 	if out.reply.undecodedEncoding() == "" {
-		if wire, err := parseJSON(out.reply.body); err == nil {
-			if value, decodeErr := decode(wire, out.meta); decodeErr == nil {
-				return value, nil
-			}
+		if value, err := decode(out.reply.body, out.meta); err == nil {
+			return value, nil
 		}
 	}
 	return nil, errs.unexpected(out.reply, out.exchange, resendKey, nil)
@@ -179,7 +177,7 @@ func (c *Client) startedSearch(out *outcome, state *searchState, wait bool) (*Se
 	if state.ambiguous {
 		resendKey = state.idempotencyKey
 	}
-	search, err := decodeBody(c.errs, out, resendKey, decodeSearch)
+	search, err := decodeBody(c.errs, out, resendKey, readSearch)
 	if err != nil {
 		return nil, false, err
 	}
@@ -196,7 +194,7 @@ func (c *Client) startedSearch(out *outcome, state *searchState, wait bool) (*Se
 // polledSearch reads a poll's response and updates the search state. It
 // returns the complete search, or nil while the search is still running.
 func (c *Client) polledSearch(out *outcome, state *searchState) (*Search, error) {
-	search, err := decodeBody(c.errs, out, "", decodeSearch)
+	search, err := decodeBody(c.errs, out, "", readSearch)
 	if err != nil {
 		return nil, err
 	}
