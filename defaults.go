@@ -47,6 +47,8 @@ const (
 	pollInterval = 60 * time.Second
 	// bodyExcerptLimit is the most code points of a body excerpt.
 	bodyExcerptLimit = 500
+	// webhookMaxBodyBytes is the default body cap of VerifyWebhookRequest.
+	webhookMaxBodyBytes int64 = 1 << 30
 	// webhookTolerance is the timestamp tolerance of a webhook, in seconds.
 	webhookTolerance = 300
 	// idempotencyKeyRetention is how long a search exists under its key.

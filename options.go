@@ -146,6 +146,8 @@ type WebhookOption struct {
 type webhookSettings struct {
 	maxBodyBytes    int64
 	maxBodyBytesSet bool
+	// now is the clock the tolerance check reads.
+	now func() time.Time
 }
 
 // WithMaxBodyBytes sets the body cap of [VerifyWebhookRequest]: past it the
