@@ -1,4 +1,4 @@
-package alsoasked
+package alsoasked_test
 
 import (
 	"encoding/json"
@@ -8,25 +8,25 @@ import (
 	"unicode"
 )
 
-var cfUUID4Pattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var uuid4Pattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-// cfNumbersEqual compares two JSON numbers by value; ok is false when either
+// numbersEqual compares two JSON numbers by value; ok is false when either
 // isn't a number.
-func cfNumbersEqual(actual, expected any) (equal, ok bool) {
+func numbersEqual(actual, expected any) (equal, ok bool) {
 	_, actualIsBool := actual.(bool)
-	want, wantOK := cfAsFloat(expected)
-	got, gotOK := cfAsFloat(actual)
+	want, wantOK := asFloat(expected)
+	got, gotOK := asFloat(actual)
 	if actualIsBool || !wantOK {
 		return false, false
 	}
 	return gotOK && got == want, true
 }
 
-// cfMismatches lists where actual fails the partial match against expected,
+// mismatches lists where actual fails the partial match against expected,
 // as tools/normalise.py's mismatches does: every expected key must match,
 // lists match element by element, and $any, $absent and $uuid4 are the
 // placeholders.
-func cfMismatches(actual, expected any, path string) []string {
+func mismatches(actual, expected any, path string) []string {
 	if text, ok := expected.(string); ok {
 		switch text {
 		case "$any":
@@ -37,33 +37,33 @@ func cfMismatches(actual, expected any, path string) []string {
 			}
 			return []string{path + " is present"}
 		case "$uuid4":
-			if value, isString := actual.(string); isString && cfUUID4Pattern.MatchString(value) {
+			if value, isString := actual.(string); isString && uuid4Pattern.MatchString(value) {
 				return nil
 			}
-			return []string{fmt.Sprintf("%s is %s, not a UUID v4", path, cfShow(actual))}
+			return []string{fmt.Sprintf("%s is %s, not a UUID v4", path, show(actual))}
 		}
 	}
 	switch want := expected.(type) {
-	case cfJSONObject:
-		return cfObjectMismatches(actual, want, path)
+	case jsonObject:
+		return objectMismatches(actual, want, path)
 	case []any:
-		return cfListMismatches(actual, want, path)
+		return listMismatches(actual, want, path)
 	}
-	if equal, isNumber := cfNumbersEqual(actual, expected); isNumber {
+	if equal, isNumber := numbersEqual(actual, expected); isNumber {
 		if equal {
 			return nil
 		}
-		return []string{fmt.Sprintf("%s is %s, expected %s", path, cfShow(actual), cfShow(expected))}
+		return []string{fmt.Sprintf("%s is %s, expected %s", path, show(actual), show(expected))}
 	}
-	if cfScalarsEqual(actual, expected) {
+	if scalarsEqual(actual, expected) {
 		return nil
 	}
-	return []string{fmt.Sprintf("%s is %s, expected %s", path, cfShow(actual), cfShow(expected))}
+	return []string{fmt.Sprintf("%s is %s, expected %s", path, show(actual), show(expected))}
 }
 
-// cfScalarsEqual compares the non-number scalars: strings, booleans and
+// scalarsEqual compares the non-number scalars: strings, booleans and
 // null.
-func cfScalarsEqual(actual, expected any) bool {
+func scalarsEqual(actual, expected any) bool {
 	switch want := expected.(type) {
 	case nil:
 		return actual == nil
@@ -78,25 +78,25 @@ func cfScalarsEqual(actual, expected any) bool {
 	}
 }
 
-func cfListMismatches(actual any, want []any, path string) []string {
+func listMismatches(actual any, want []any, path string) []string {
 	got, ok := actual.([]any)
 	if !ok || len(got) != len(want) {
-		return []string{fmt.Sprintf("%s is %s, expected %d items", path, cfShow(actual), len(want))}
+		return []string{fmt.Sprintf("%s is %s, expected %d items", path, show(actual), len(want))}
 	}
 	var out []string
 	for index, item := range want {
-		out = append(out, cfMismatches(got[index], item, fmt.Sprintf("%s[%d]", path, index))...)
+		out = append(out, mismatches(got[index], item, fmt.Sprintf("%s[%d]", path, index))...)
 	}
 	return out
 }
 
-func cfObjectMismatches(actual any, want cfJSONObject, path string) []string {
-	got, ok := actual.(cfJSONObject)
+func objectMismatches(actual any, want jsonObject, path string) []string {
+	got, ok := actual.(jsonObject)
 	if !ok {
-		return []string{fmt.Sprintf("%s is %s, not an object", path, cfShow(actual))}
+		return []string{fmt.Sprintf("%s is %s, not an object", path, show(actual))}
 	}
 	var out []string
-	for _, key := range cfSortedKeys(want) {
+	for _, key := range sortedKeys(want) {
 		item := want[key]
 		switch {
 		case item == "$absent":
@@ -104,22 +104,22 @@ func cfObjectMismatches(actual any, want cfJSONObject, path string) []string {
 			if got[key] != nil {
 				out = append(out, fmt.Sprintf("%s.%s is present", path, key))
 			}
-		case !cfHas(got, key):
+		case !has(got, key):
 			out = append(out, fmt.Sprintf("%s.%s isn't in the decoded value", path, key))
 		default:
-			out = append(out, cfMismatches(got[key], item, path+"."+key)...)
+			out = append(out, mismatches(got[key], item, path+"."+key)...)
 		}
 	}
 	return out
 }
 
-// cfMatches reports whether actual matches expected.
-func cfMatches(actual, expected any) bool {
-	return len(cfMismatches(actual, expected, "value")) == 0
+// matches reports whether actual matches expected.
+func matches(actual, expected any) bool {
+	return len(mismatches(actual, expected, "value")) == 0
 }
 
-// cfShow renders a value for a failure reason, short enough to read.
-func cfShow(value any) string {
+// show renders a value for a failure reason, short enough to read.
+func show(value any) string {
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return fmt.Sprintf("%v", value)
@@ -131,9 +131,9 @@ func cfShow(value any) string {
 	return text
 }
 
-// cfLeakedSecret reports whether a secret, raw or trimmed, appears in one of
+// leakedSecret reports whether a secret, raw or trimmed, appears in one of
 // the strings.
-func cfLeakedSecret(forms, secrets []string) bool {
+func leakedSecret(forms, secrets []string) bool {
 	for _, secret := range secrets {
 		// A blank secret has nothing to leak, and its raw form is in any text.
 		if strings.TrimSpace(secret) == "" {
@@ -150,9 +150,9 @@ func cfLeakedSecret(forms, secrets []string) bool {
 	return false
 }
 
-// cfShownText returns the first non-empty text found in one of the string
+// shownText returns the first non-empty text found in one of the string
 // forms.
-func cfShownText(forms, texts []string) (string, bool) {
+func shownText(forms, texts []string) (string, bool) {
 	for _, text := range texts {
 		if text == "" {
 			continue
@@ -166,9 +166,9 @@ func cfShownText(forms, texts []string) (string, bool) {
 	return "", false
 }
 
-// cfRepeatedSentences names each sentence a message says twice:
+// repeatedSentences names each sentence a message says twice:
 // messageContains alone can't see a doubled sentence.
-func cfRepeatedSentences(message string) []string {
+func repeatedSentences(message string) []string {
 	var sentences []string
 	runes := []rune(message)
 	start := 0
@@ -193,121 +193,121 @@ func cfRepeatedSentences(message string) []string {
 	return out
 }
 
-// cfKnownCheckerKeys are the expectation keys the checker vectors use.
-var cfKnownCheckerKeys = map[string]bool{
+// knownCheckerKeys are the expectation keys the checker vectors use.
+var knownCheckerKeys = map[string]bool{
 	"secretsAbsent": true, "stringFormsOmit": true, "messageNotContains": true, "exactlyOnce": true,
 	"uuid4": true, "replayed": true, "requestIds": true, "hasCause": true, "serialisedKeeps": true,
 	"serialisedDrops": true, "searchInputsOmit": true, "match": true,
 }
 
-// cfCheckerFailure returns why one expectation key fails against the
+// checkerFailure returns why one expectation key fails against the
 // observed value of a checker vector, or "" when it holds.
 // tools/checker_vectors.py is the reference.
-func cfCheckerFailure(key string, wanted any, actual cfJSONObject, secrets []string) string {
-	if check, ok := cfCheckers[key]; ok {
+func checkerFailure(key string, wanted any, actual jsonObject, secrets []string) string {
+	if check, ok := checkers[key]; ok {
 		return check(wanted, actual, secrets)
 	}
 	return ""
 }
 
-// cfCheckers hold one check per expectation key of the checker vectors.
-var cfCheckers = map[string]func(wanted any, actual cfJSONObject, secrets []string) string{
-	"secretsAbsent":      cfCheckSecretsAbsent,
-	"stringFormsOmit":    cfCheckStringFormsOmit,
-	"messageNotContains": cfCheckMessageNotContains,
-	"exactlyOnce":        cfCheckExactlyOnce,
-	"uuid4":              cfCheckUUID4,
-	"replayed":           cfCheckReplayed,
-	"requestIds":         cfCheckRequestIDs,
-	"hasCause":           cfCheckHasCause,
-	"serialisedKeeps":    cfCheckSerialisedKeeps,
-	"serialisedDrops":    cfCheckSerialisedDrops,
-	"searchInputsOmit":   cfCheckSearchInputsOmit,
-	"match":              cfCheckMatch,
+// checkers hold one check per expectation key of the checker vectors.
+var checkers = map[string]func(wanted any, actual jsonObject, secrets []string) string{
+	"secretsAbsent":      checkSecretsAbsent,
+	"stringFormsOmit":    checkStringFormsOmit,
+	"messageNotContains": checkMessageNotContains,
+	"exactlyOnce":        checkExactlyOnce,
+	"uuid4":              checkUUID4,
+	"replayed":           checkReplayed,
+	"requestIds":         checkRequestIDs,
+	"hasCause":           checkHasCause,
+	"serialisedKeeps":    checkSerialisedKeeps,
+	"serialisedDrops":    checkSerialisedDrops,
+	"searchInputsOmit":   checkSearchInputsOmit,
+	"match":              checkMatch,
 }
 
-func cfCheckSecretsAbsent(wanted any, actual cfJSONObject, secrets []string) string {
-	if cfLeakedSecret(cfAsStrings(actual["strings"]), secrets) && cfAsBool(wanted) {
+func checkSecretsAbsent(wanted any, actual jsonObject, secrets []string) string {
+	if leakedSecret(asStrings(actual["strings"]), secrets) && asBool(wanted) {
 		return "a secret appears in a message or string form"
 	}
 	return ""
 }
 
-func cfCheckStringFormsOmit(wanted any, actual cfJSONObject, _ []string) string {
-	if text, shown := cfShownText(cfAsStrings(actual["strings"]), cfAsStrings(wanted)); shown {
+func checkStringFormsOmit(wanted any, actual jsonObject, _ []string) string {
+	if text, shown := shownText(asStrings(actual["strings"]), asStrings(wanted)); shown {
 		return fmt.Sprintf("a string form shows %q", text)
 	}
 	return ""
 }
 
-func cfCheckMessageNotContains(wanted any, actual cfJSONObject, _ []string) string {
-	for _, text := range cfAsStrings(wanted) {
-		if strings.Contains(cfAsString(actual["message"]), text) {
+func checkMessageNotContains(wanted any, actual jsonObject, _ []string) string {
+	for _, text := range asStrings(wanted) {
+		if strings.Contains(asString(actual["message"]), text) {
 			return fmt.Sprintf("the message contains %q", text)
 		}
 	}
 	return ""
 }
 
-func cfCheckExactlyOnce(wanted any, actual cfJSONObject, _ []string) string {
-	for _, name := range cfAsStrings(wanted) {
-		if sent := len(cfHeaderPairValues(actual["headers"], name)); sent != 1 {
+func checkExactlyOnce(wanted any, actual jsonObject, _ []string) string {
+	for _, name := range asStrings(wanted) {
+		if sent := len(headerPairValues(actual["headers"], name)); sent != 1 {
 			return fmt.Sprintf("%s is sent %d times", name, sent)
 		}
 	}
 	return ""
 }
 
-func cfCheckUUID4(wanted any, actual cfJSONObject, _ []string) string {
-	values := cfHeaderPairValues(actual["headers"], cfAsString(wanted))
-	if len(values) != 1 || !cfUUID4Pattern.MatchString(values[0]) {
-		return cfAsString(wanted) + " isn't one version 4 UUID"
+func checkUUID4(wanted any, actual jsonObject, _ []string) string {
+	values := headerPairValues(actual["headers"], asString(wanted))
+	if len(values) != 1 || !uuid4Pattern.MatchString(values[0]) {
+		return asString(wanted) + " isn't one version 4 UUID"
 	}
 	return ""
 }
 
-func cfCheckReplayed(wanted any, actual cfJSONObject, _ []string) string {
-	if got, ok := cfAsObject(actual["meta"])["replayed"].(bool); !ok || got != cfAsBool(wanted) {
+func checkReplayed(wanted any, actual jsonObject, _ []string) string {
+	if got, ok := asObject(actual["meta"])["replayed"].(bool); !ok || got != asBool(wanted) {
 		return "meta.replayed differs"
 	}
 	return ""
 }
 
-func cfCheckRequestIDs(wanted any, actual cfJSONObject, _ []string) string {
-	if cfShow(actual["requestIds"]) != cfShow(wanted) {
+func checkRequestIDs(wanted any, actual jsonObject, _ []string) string {
+	if show(actual["requestIds"]) != show(wanted) {
 		return "requestIds differ, or are in another order"
 	}
 	return ""
 }
 
-func cfCheckHasCause(wanted any, actual cfJSONObject, _ []string) string {
-	if cfAsBool(wanted) && actual["cause"] == nil {
+func checkHasCause(wanted any, actual jsonObject, _ []string) string {
+	if asBool(wanted) && actual["cause"] == nil {
 		return "the error dropped its cause"
 	}
 	return ""
 }
 
-func cfCheckSerialisedKeeps(wanted any, actual cfJSONObject, _ []string) string {
-	for _, name := range cfAsStrings(wanted) {
-		if !cfHas(cfAsObject(actual["serialised"]), name) {
+func checkSerialisedKeeps(wanted any, actual jsonObject, _ []string) string {
+	for _, name := range asStrings(wanted) {
+		if !has(asObject(actual["serialised"]), name) {
 			return "the serialised error lost " + name
 		}
 	}
 	return ""
 }
 
-func cfCheckSerialisedDrops(wanted any, actual cfJSONObject, _ []string) string {
-	for _, name := range cfAsStrings(wanted) {
-		if cfHas(cfAsObject(actual["serialised"]), name) {
+func checkSerialisedDrops(wanted any, actual jsonObject, _ []string) string {
+	for _, name := range asStrings(wanted) {
+		if has(asObject(actual["serialised"]), name) {
 			return "the serialised error still holds " + name
 		}
 	}
 	return ""
 }
 
-func cfCheckSearchInputsOmit(wanted any, actual cfJSONObject, _ []string) string {
-	encoded := cfShow(actual["searchInputs"])
-	for _, text := range cfAsStrings(wanted) {
+func checkSearchInputsOmit(wanted any, actual jsonObject, _ []string) string {
+	encoded := show(actual["searchInputs"])
+	for _, text := range asStrings(wanted) {
 		if strings.Contains(encoded, text) {
 			return "searchInputs holds a value it must omit"
 		}
@@ -315,37 +315,37 @@ func cfCheckSearchInputsOmit(wanted any, actual cfJSONObject, _ []string) string
 	return ""
 }
 
-func cfCheckMatch(wanted any, actual cfJSONObject, _ []string) string {
-	if problems := cfMismatches(actual["value"], wanted, "value"); len(problems) > 0 {
+func checkMatch(wanted any, actual jsonObject, _ []string) string {
+	if problems := mismatches(actual["value"], wanted, "value"); len(problems) > 0 {
 		return problems[0]
 	}
 	return ""
 }
 
-// cfHeaderPairValues lists the values of the [name, value] pairs that carry
+// headerPairValues lists the values of the [name, value] pairs that carry
 // the name.
-func cfHeaderPairValues(headers any, name string) []string {
+func headerPairValues(headers any, name string) []string {
 	var values []string
-	for _, pair := range cfAsList(headers) {
-		items := cfAsList(pair)
-		if len(items) == 2 && strings.EqualFold(cfAsString(items[0]), name) {
-			values = append(values, cfAsString(items[1]))
+	for _, pair := range asList(headers) {
+		items := asList(pair)
+		if len(items) == 2 && strings.EqualFold(asString(items[0]), name) {
+			values = append(values, asString(items[1]))
 		}
 	}
 	return values
 }
 
-// cfVectorFailure returns why a checker vector's observed value fails its
+// vectorFailure returns why a checker vector's observed value fails its
 // expectation, or "" when it matches.
-func cfVectorFailure(vector cfJSONObject) string {
-	actual := cfAsObject(vector["actual"])
-	secrets := cfAsStrings(vector["secrets"])
-	expect := cfAsObject(vector["expect"])
-	for _, key := range cfSortedKeys(expect) {
-		if !cfKnownCheckerKeys[key] {
+func vectorFailure(vector jsonObject) string {
+	actual := asObject(vector["actual"])
+	secrets := asStrings(vector["secrets"])
+	expect := asObject(vector["expect"])
+	for _, key := range sortedKeys(expect) {
+		if !knownCheckerKeys[key] {
 			return "unknown expectation key " + key
 		}
-		if problem := cfCheckerFailure(key, expect[key], actual, secrets); problem != "" {
+		if problem := checkerFailure(key, expect[key], actual, secrets); problem != "" {
 			return problem
 		}
 	}

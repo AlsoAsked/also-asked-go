@@ -1,4 +1,4 @@
-package alsoasked
+package alsoasked_test
 
 import (
 	"encoding/base64"
@@ -15,156 +15,156 @@ import (
 )
 
 const (
-	// cfConformanceDir is the conformance repository, a submodule. The runner
+	// conformanceDir is the conformance repository, a submodule. The runner
 	// never reads fixtures from the module cache, whose zips hold no
 	// submodule files.
-	cfConformanceDir = "conformance"
-	// cfLanguageName is this SDK's name in the manifest.
-	cfLanguageName = "go"
-	// cfDefaultClockStart is the epoch of a scenario without a clock:
+	conformanceDir = "conformance"
+	// languageName is this SDK's name in the manifest.
+	languageName = "go"
+	// defaultClockStart is the epoch of a scenario without a clock:
 	// 2026-12-01T12:00:00Z.
-	cfDefaultClockStart = 1796126400
-	// cfSandboxKey and cfLiveKey are the placeholder keys of CONTRACT.md.
-	cfSandboxKey = "aa-sandbox-conformance0000000000000000000000000000"
-	cfLiveKey    = "aa-live-conformance0000000000000000000000000000"
+	defaultClockStart = 1796126400
+	// sandboxKey and liveKey are the placeholder keys of CONTRACT.md.
+	sandboxKey = "aa-sandbox-conformance0000000000000000000000000000"
+	liveKey    = "aa-live-conformance0000000000000000000000000000"
 )
 
-// cfCaseEntry is one named case of a scenario in the manifest.
-type cfCaseEntry struct {
+// caseEntry is one named case of a scenario in the manifest.
+type caseEntry struct {
 	name     string
 	onlyFor  []string
 	requires string
 }
 
-// cfScenarioEntry is a scenario of the manifest.
-type cfScenarioEntry struct {
+// scenarioEntry is a scenario of the manifest.
+type scenarioEntry struct {
 	id       string
 	file     string
 	tags     []string
 	onlyFor  []string
 	requires string
-	cases    []cfCaseEntry
+	cases    []caseEntry
 	// controlKey is the expectation key a negative control gets wrong.
 	controlKey string
 }
 
-// cfVectorEntry is a webhook vector of the manifest.
-type cfVectorEntry struct {
+// vectorEntry is a webhook vector of the manifest.
+type vectorEntry struct {
 	name    string
 	onlyFor []string
 }
 
-// cfCondition is a runtime cfCondition of the manifest.
-type cfCondition struct {
+// condition is a runtime condition of the manifest.
+type condition struct {
 	requires  string
 	passes    []string
 	languages []string
 }
 
-// cfManifest is the scenario cfManifest of the pinned contract.
-type cfManifest struct {
+// manifest is the scenario manifest of the pinned contract.
+type manifest struct {
 	count      int
-	scenarios  []cfScenarioEntry
-	vectors    []cfVectorEntry
-	conditions []cfCondition
+	scenarios  []scenarioEntry
+	vectors    []vectorEntry
+	conditions []condition
 }
 
 // hasTag reports whether the scenario carries the tag.
-func (e cfScenarioEntry) hasTag(tag string) bool {
+func (e scenarioEntry) hasTag(tag string) bool {
 	return slices.Contains(e.tags, tag)
 }
 
-// cfForGo reports whether a language filter lets Go run: absent means all
+// forGo reports whether a language filter lets Go run: absent means all
 // six.
-func cfForGo(onlyFor []string) bool {
-	return len(onlyFor) == 0 || slices.Contains(onlyFor, cfLanguageName)
+func forGo(onlyFor []string) bool {
+	return len(onlyFor) == 0 || slices.Contains(onlyFor, languageName)
 }
 
-// cfScenarioKey is a result's key: the id, or id#case.
-func cfScenarioKey(id, caseName string) string {
+// scenarioKey is a result's key: the id, or id#case.
+func scenarioKey(id, caseName string) string {
 	if caseName == "" {
 		return id
 	}
 	return id + "#" + caseName
 }
 
-// cfRunItem is one scenario or case a Go runner reports.
-type cfRunItem struct {
-	entry    cfScenarioEntry
+// runItem is one scenario or case a Go runner reports.
+type runItem struct {
+	entry    scenarioEntry
 	caseName string
 	// requires holds the scenario's and the case's runtime conditions.
 	requires []string
 }
 
 // key is the item's results key.
-func (r cfRunItem) key() string {
-	return cfScenarioKey(r.entry.id, r.caseName)
+func (r runItem) key() string {
+	return scenarioKey(r.entry.id, r.caseName)
 }
 
-// cfLoadManifest reads scenarios/manifest.json.
-func cfLoadManifest() (*cfManifest, error) {
-	raw, err := cfReadJSONFile(filepath.Join(cfConformanceDir, "scenarios", "manifest.json"))
+// loadManifest reads scenarios/manifest.json.
+func loadManifest() (*manifest, error) {
+	raw, err := readJSONFile(filepath.Join(conformanceDir, "scenarios", "manifest.json"))
 	if err != nil {
 		return nil, err
 	}
-	root := cfAsObject(raw)
-	count, _ := cfAsInt(root["count"])
-	result := &cfManifest{count: count}
-	for _, item := range cfAsList(root["scenarios"]) {
-		object := cfAsObject(item)
-		entry := cfScenarioEntry{
-			id:         cfAsString(object["id"]),
-			file:       cfAsString(object["file"]),
-			tags:       cfAsStrings(object["tags"]),
-			onlyFor:    cfAsStrings(object["onlyFor"]),
-			requires:   cfAsString(object["requires"]),
-			controlKey: cfAsString(object["negativeControlKey"]),
+	root := asObject(raw)
+	count, _ := asInt(root["count"])
+	result := &manifest{count: count}
+	for _, item := range asList(root["scenarios"]) {
+		object := asObject(item)
+		entry := scenarioEntry{
+			id:         asString(object["id"]),
+			file:       asString(object["file"]),
+			tags:       asStrings(object["tags"]),
+			onlyFor:    asStrings(object["onlyFor"]),
+			requires:   asString(object["requires"]),
+			controlKey: asString(object["negativeControlKey"]),
 		}
-		for _, raw := range cfAsList(object["cases"]) {
-			caseObject := cfAsObject(raw)
-			entry.cases = append(entry.cases, cfCaseEntry{
-				name:     cfAsString(caseObject["name"]),
-				onlyFor:  cfAsStrings(caseObject["onlyFor"]),
-				requires: cfAsString(caseObject["requires"]),
+		for _, raw := range asList(object["cases"]) {
+			caseObject := asObject(raw)
+			entry.cases = append(entry.cases, caseEntry{
+				name:     asString(caseObject["name"]),
+				onlyFor:  asStrings(caseObject["onlyFor"]),
+				requires: asString(caseObject["requires"]),
 			})
 		}
 		result.scenarios = append(result.scenarios, entry)
 	}
-	for _, item := range cfAsList(root["vectors"]) {
-		object := cfAsObject(item)
-		result.vectors = append(result.vectors, cfVectorEntry{
-			name:    cfAsString(object["name"]),
-			onlyFor: cfAsStrings(object["onlyFor"]),
+	for _, item := range asList(root["vectors"]) {
+		object := asObject(item)
+		result.vectors = append(result.vectors, vectorEntry{
+			name:    asString(object["name"]),
+			onlyFor: asStrings(object["onlyFor"]),
 		})
 	}
-	for _, item := range cfAsList(root["conditions"]) {
-		object := cfAsObject(item)
-		result.conditions = append(result.conditions, cfCondition{
-			requires:  cfAsString(object["requires"]),
-			passes:    cfAsStrings(object["passes"]),
-			languages: cfAsStrings(object["languages"]),
+	for _, item := range asList(root["conditions"]) {
+		object := asObject(item)
+		result.conditions = append(result.conditions, condition{
+			requires:  asString(object["requires"]),
+			passes:    asStrings(object["passes"]),
+			languages: asStrings(object["languages"]),
 		})
 	}
 	return result, nil
 }
 
 // items lists the scenarios and cases Go reports.
-func (m *cfManifest) items() []cfRunItem {
-	var items []cfRunItem
+func (m *manifest) items() []runItem {
+	var items []runItem
 	for index := range m.scenarios {
 		entry := m.scenarios[index]
-		if !cfForGo(entry.onlyFor) {
+		if !forGo(entry.onlyFor) {
 			continue
 		}
 		if len(entry.cases) == 0 {
-			items = append(items, cfRunItem{entry: entry, requires: cfNonEmpty(entry.requires)})
+			items = append(items, runItem{entry: entry, requires: nonEmpty(entry.requires)})
 			continue
 		}
 		for _, one := range entry.cases {
-			if cfForGo(one.onlyFor) {
-				items = append(items, cfRunItem{
+			if forGo(one.onlyFor) {
+				items = append(items, runItem{
 					entry: entry, caseName: one.name,
-					requires: cfNonEmpty(entry.requires, one.requires),
+					requires: nonEmpty(entry.requires, one.requires),
 				})
 			}
 		}
@@ -172,8 +172,8 @@ func (m *cfManifest) items() []cfRunItem {
 	return items
 }
 
-// cfNonEmpty drops the empty strings.
-func cfNonEmpty(values ...string) []string {
+// nonEmpty drops the empty strings.
+func nonEmpty(values ...string) []string {
 	var out []string
 	for _, value := range values {
 		if value != "" {
@@ -184,10 +184,10 @@ func cfNonEmpty(values ...string) []string {
 }
 
 // goVectors lists the webhook vectors that Go runs, sorted by name.
-func (m *cfManifest) goVectors() []string {
+func (m *manifest) goVectors() []string {
 	var names []string
 	for _, entry := range m.vectors {
-		if cfForGo(entry.onlyFor) {
+		if forGo(entry.onlyFor) {
 			names = append(names, entry.name)
 		}
 	}
@@ -197,47 +197,47 @@ func (m *cfManifest) goVectors() []string {
 
 // fixturesPresent counts the manifest's scenario files that exist, and the
 // vectors.
-func (m *cfManifest) fixturesPresent() (scenarios, vectors int) {
+func (m *manifest) fixturesPresent() (scenarios, vectors int) {
 	for index := range m.scenarios {
-		if _, err := os.Stat(filepath.Join(cfConformanceDir, m.scenarios[index].file)); err == nil {
+		if _, err := os.Stat(filepath.Join(conformanceDir, m.scenarios[index].file)); err == nil {
 			scenarios++
 		}
 	}
 	for _, entry := range m.vectors {
-		if _, err := os.Stat(cfVectorPath(entry.name)); err == nil {
+		if _, err := os.Stat(vectorPath(entry.name)); err == nil {
 			vectors++
 		}
 	}
 	return scenarios, vectors
 }
 
-// cfManifestOnce loads the manifest a single time per test binary.
-var cfManifestOnce = sync.OnceValues(cfLoadManifest)
+// manifestOnce loads the manifest a single time per test binary.
+var manifestOnce = sync.OnceValues(loadManifest)
 
-// cfLoadScenario reads a scenario with one of its cases merged over it, as
+// loadScenario reads a scenario with one of its cases merged over it, as
 // merge_case in mock/server.py does.
-func cfLoadScenario(entry cfScenarioEntry, caseName string) (cfJSONObject, error) {
-	raw, err := cfReadJSONFile(filepath.Join(cfConformanceDir, entry.file))
+func loadScenario(entry scenarioEntry, caseName string) (jsonObject, error) {
+	raw, err := readJSONFile(filepath.Join(conformanceDir, entry.file))
 	if err != nil {
 		return nil, err
 	}
-	scenario := cfAsObject(raw)
+	scenario := asObject(raw)
 	if caseName == "" {
 		return scenario, nil
 	}
-	chosen := cfAsObject(cfAsObject(scenario["cases"])[caseName])
+	chosen := asObject(asObject(scenario["cases"])[caseName])
 	if chosen == nil {
 		return nil, fmt.Errorf("scenario %s has no case %s", entry.id, caseName)
 	}
-	merged := cfJSONObject{}
+	merged := jsonObject{}
 	for key, value := range scenario {
 		if key != "cases" {
 			merged[key] = value
 		}
 	}
-	if client := cfAsObject(chosen["client"]); client != nil {
-		base := cfJSONObject{}
-		maps.Copy(base, cfAsObject(scenario["client"]))
+	if client := asObject(chosen["client"]); client != nil {
+		base := jsonObject{}
+		maps.Copy(base, asObject(scenario["client"]))
 		maps.Copy(base, client)
 		merged["client"] = base
 	}
@@ -249,86 +249,86 @@ func cfLoadScenario(entry cfScenarioEntry, caseName string) (cfJSONObject, error
 	return merged, nil
 }
 
-// cfVectorPath is the file of a webhook vector.
-func cfVectorPath(name string) string {
-	return filepath.Join(cfConformanceDir, "webhooks", "vectors", name+".json")
+// vectorPath is the file of a webhook vector.
+func vectorPath(name string) string {
+	return filepath.Join(conformanceDir, "webhooks", "vectors", name+".json")
 }
 
-// cfLoadVector reads a webhook vector.
-func cfLoadVector(name string) (cfJSONObject, error) {
-	raw, err := cfReadJSONFile(cfVectorPath(name))
+// loadVector reads a webhook vector.
+func loadVector(name string) (jsonObject, error) {
+	raw, err := readJSONFile(vectorPath(name))
 	if err != nil {
 		return nil, err
 	}
-	return cfAsObject(raw), nil
+	return asObject(raw), nil
 }
 
-// cfContractVersion reads the contract tag from "Contract version:" of
+// contractVersion reads the contract tag from "Contract version:" of
 // CONTRACT.md.
-func cfContractVersion() (string, error) {
-	data, err := os.ReadFile(filepath.Join(cfConformanceDir, "CONTRACT.md"))
+func contractVersion() (string, error) {
+	data, err := os.ReadFile(filepath.Join(conformanceDir, "CONTRACT.md"))
 	if err != nil {
 		return "", fmt.Errorf("read the contract: %w", err)
 	}
 	match := regexp.MustCompile("Contract version: `(contract-v\\d[^`]*)`").FindSubmatch(data)
 	if match == nil {
-		return "", fmt.Errorf("%s/CONTRACT.md has no contract version line", cfConformanceDir)
+		return "", fmt.Errorf("%s/CONTRACT.md has no contract version line", conformanceDir)
 	}
 	return string(match[1]), nil
 }
 
-// cfNames holds the Go symbols of the names table and the call forms.
-type cfNames struct {
+// names holds the Go symbols of the names table and the call forms.
+type names struct {
 	symbols   map[string]string
 	callForms map[string]string
 }
 
-// cfLoadNames reads contract/names.json and contract/errors.json for Go.
-func cfLoadNames() (*cfNames, error) {
-	result := &cfNames{symbols: map[string]string{}, callForms: map[string]string{}}
-	raw, err := cfReadJSONFile(filepath.Join(cfConformanceDir, "contract", "names.json"))
+// loadNames reads contract/names.json and contract/errors.json for Go.
+func loadNames() (*names, error) {
+	result := &names{symbols: map[string]string{}, callForms: map[string]string{}}
+	raw, err := readJSONFile(filepath.Join(conformanceDir, "contract", "names.json"))
 	if err != nil {
 		return nil, err
 	}
-	for _, row := range cfAsList(cfAsObject(raw)["rows"]) {
-		object := cfAsObject(row)
-		cell := cfAsObject(cfAsObject(object["cells"])[cfLanguageName])
-		if symbol := cfAsString(cell["symbol"]); symbol != "" {
+	for _, row := range asList(asObject(raw)["rows"]) {
+		object := asObject(row)
+		cell := asObject(asObject(object["cells"])[languageName])
+		if symbol := asString(cell["symbol"]); symbol != "" {
 			// The last dotted part: alsoasked.Client.PerformSearch is PerformSearch.
-			result.symbols[cfAsString(object["id"])] = symbol[strings.LastIndex(symbol, ".")+1:]
+			result.symbols[asString(object["id"])] = symbol[strings.LastIndex(symbol, ".")+1:]
 		}
 	}
-	errorsRaw, err := cfReadJSONFile(filepath.Join(cfConformanceDir, "contract", "errors.json"))
+	errorsRaw, err := readJSONFile(filepath.Join(conformanceDir, "contract", "errors.json"))
 	if err != nil {
 		return nil, err
 	}
-	for name, forms := range cfAsObject(cfAsObject(errorsRaw)["callForms"]) {
-		if form := cfAsString(cfAsObject(forms)[cfLanguageName]); form != "" {
+	for name, forms := range asObject(asObject(errorsRaw)["callForms"]) {
+		if form := asString(asObject(forms)[languageName]); form != "" {
 			result.callForms[name] = form
 		}
 	}
 	return result, nil
 }
 
-// cfNamesOnce loads the names a single time per test binary.
-var cfNamesOnce = sync.OnceValues(cfLoadNames)
+// namesOnce loads the names a single time per test binary.
+var namesOnce = sync.OnceValues(loadNames)
 
-var cfPlaceholderPattern = regexp.MustCompile(`\{([A-Za-z]+(?:\.[A-Za-z0-9_]+)*)\}`)
+var placeholderPattern = regexp.MustCompile(`\{([A-Za-z]+(?:\.[A-Za-z0-9_]+)*)\}`)
 
-// cfFill replaces the {concept} and {call.name} placeholders of a message
+// fill replaces the {concept} and {call.name} placeholders of a message
 // part with this SDK's names and the given values.
-func cfFill(text string, values map[string]string) string {
-	table, err := cfNamesOnce()
+func fill(text string, values map[string]string) string {
+	table, err := namesOnce()
 	if err != nil {
 		return text
 	}
-	return cfPlaceholderPattern.ReplaceAllStringFunc(text, func(whole string) string {
+	return placeholderPattern.ReplaceAllStringFunc(text, func(whole string) string {
 		name := whole[1 : len(whole)-1]
 		if value, ok := values[name]; ok {
 			return value
 		}
 		if form, ok := table.callForms[strings.TrimPrefix(name, "call.")]; ok && strings.HasPrefix(name, "call.") {
-			return cfFill(form, values)
+			return fill(form, values)
 		}
 		if symbol, ok := table.symbols[name]; ok {
 			return symbol
@@ -337,29 +337,29 @@ func cfFill(text string, values map[string]string) string {
 	})
 }
 
-// cfAPIKeyOf is the API key a scenario's client sends, or "" without one.
-func cfAPIKeyOf(scenario cfJSONObject) string {
-	client := cfAsObject(scenario["client"])
-	key := cfAsString(client["apiKey"])
+// apiKeyOf is the API key a scenario's client sends, or "" without one.
+func apiKeyOf(scenario jsonObject) string {
+	client := asObject(scenario["client"])
+	key := asString(client["apiKey"])
 	if key == "" {
-		key = cfAsString(cfAsObject(client["env"])["ALSOASKED_API_KEY"])
+		key = asString(asObject(client["env"])["ALSOASKED_API_KEY"])
 	}
 	switch key {
 	case "$sandboxKey":
-		return cfSandboxKey
+		return sandboxKey
 	case "$liveKey":
-		return cfLiveKey
+		return liveKey
 	default:
 		return key
 	}
 }
 
-// cfStartOf is the scenario's clock start as a time, defaulting to
+// startOf is the scenario's clock start as a time, defaulting to
 // 2026-12-01T12:00:00Z.
-func cfStartOf(scenario cfJSONObject) (time.Time, error) {
-	text := cfAsString(cfAsObject(scenario["clock"])["start"])
+func startOf(scenario jsonObject) (time.Time, error) {
+	text := asString(asObject(scenario["clock"])["start"])
 	if text == "" {
-		return time.Unix(cfDefaultClockStart, 0).UTC(), nil
+		return time.Unix(defaultClockStart, 0).UTC(), nil
 	}
 	parsed, err := time.Parse(time.RFC3339, text)
 	if err != nil {
@@ -368,9 +368,9 @@ func cfStartOf(scenario cfJSONObject) (time.Time, error) {
 	return parsed.UTC(), nil
 }
 
-// cfReplyBody returns the bytes of a scripted reply's body.
-func cfReplyBody(reply cfJSONObject) ([]byte, error) {
-	body := cfAsObject(reply["body"])
+// replyBody returns the bytes of a scripted reply's body.
+func replyBody(reply jsonObject) ([]byte, error) {
+	body := asObject(reply["body"])
 	if body == nil {
 		return nil, nil
 	}
@@ -382,30 +382,30 @@ func cfReplyBody(reply cfJSONObject) ([]byte, error) {
 		return encoded, nil
 	}
 	if text, ok := body["text"]; ok {
-		return []byte(cfAsString(text)), nil
+		return []byte(asString(text)), nil
 	}
-	if file := cfAsString(body["file"]); file != "" {
-		return cfReadBodyFile(file)
+	if file := asString(body["file"]); file != "" {
+		return readBodyFile(file)
 	}
-	generated := cfAsObject(body["generated"])
-	size, _ := cfAsInt(generated["bytes"])
-	switch cfAsString(generated["kind"]) {
+	generated := asObject(body["generated"])
+	size, _ := asInt(generated["bytes"])
+	switch asString(generated["kind"]) {
 	case "filler-html":
 		text := "<html><body>" + strings.Repeat("<p>Bad gateway.</p>", size/19+1)
 		return []byte(text[:size]), nil
 	case "filler-bytes":
 		return []byte(strings.Repeat("x", size)), nil
 	default:
-		terms, _ := cfAsInt(generated["terms"])
-		depth, _ := cfAsInt(generated["depth"])
-		return cfGeneratedSearch(max(terms, 1), max(depth, 1)), nil
+		terms, _ := asInt(generated["terms"])
+		depth, _ := asInt(generated["depth"])
+		return generatedSearch(max(terms, 1), max(depth, 1)), nil
 	}
 }
 
-// cfReadBodyFile reads a byte-exact body under scenarios/, decoding .b64
+// readBodyFile reads a byte-exact body under scenarios/, decoding .b64
 // files.
-func cfReadBodyFile(file string) ([]byte, error) {
-	data, err := os.ReadFile(filepath.Join(cfConformanceDir, "scenarios", file)) //nolint:gosec // A fixture of the submodule.
+func readBodyFile(file string) ([]byte, error) {
+	data, err := os.ReadFile(filepath.Join(conformanceDir, "scenarios", file)) //nolint:gosec // A fixture of the submodule.
 	if err != nil {
 		return nil, fmt.Errorf("read a body: %w", err)
 	}
@@ -419,18 +419,18 @@ func cfReadBodyFile(file string) ([]byte, error) {
 	return decoded, nil
 }
 
-// cfGeneratedSearch builds a search body with the given number of terms and
+// generatedSearch builds a search body with the given number of terms and
 // depth.
-func cfGeneratedSearch(terms, depth int) []byte {
-	var build func(position []int, level int) cfJSONObject
-	build = func(position []int, level int) cfJSONObject {
+func generatedSearch(terms, depth int) []byte {
+	var build func(position []int, level int) jsonObject
+	build = func(position []int, level int) jsonObject {
 		var children []any
 		if level < depth {
 			for index := 1; index <= 3; index++ {
 				children = append(children, build(append(slices.Clone(position), index), level+1))
 			}
 		}
-		return cfJSONObject{
+		return jsonObject{
 			"question": "Generated question?", "position": position,
 			"answer_excerpt": strings.Repeat("x", 100), "answer_href": "https://example.com/answer",
 			"answer_page_title": "Example", "ai_overview": false,
@@ -439,13 +439,13 @@ func cfGeneratedSearch(terms, depth int) []byte {
 	}
 	var queries []any
 	for index := range terms {
-		queries = append(queries, cfJSONObject{
+		queries = append(queries, jsonObject{
 			"term": fmt.Sprintf("generated term %d", index), "status": "success",
 			"language_fallback": false, "region_fallback": false,
 			"results": []any{build([]int{1}, 1)},
 		})
 	}
-	encoded, err := json.Marshal(cfJSONObject{
+	encoded, err := json.Marshal(jsonObject{
 		"id": "9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba", "language": "en", "region": "gb",
 		"latitude": 51.5072, "longitude": -0.1276, "status": "success", "deleted": false, "depth": depth,
 		"cached": false, "created_at": "2023-01-01T00:00:00+00:00",

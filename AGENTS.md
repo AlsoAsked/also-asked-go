@@ -14,9 +14,10 @@
   edit the example, then run it. `mise run examples:run` runs every example and webhook handler against the
   conformance mock server and compares the output with `examples/expected/` (`-- -write` records it), and
   `mise run examples:test` runs the handler tests.
-- The conformance runner is `conformance*_test.go` (package `alsoasked`; its top-level names start with `cf`, so they
-  never clash with the library's). `go test` runs its in-process pass; `mise run conformance` adds the wire cases (or,
+- The conformance runner is `conformance*_test.go` in package `alsoasked_test`, so the compiler keeps it to the
+  library's exported API. `go test` runs its in-process pass; `mise run conformance` adds the wire cases (or,
   with `ALSOASKED_PASSES=in-process,socket`, the whole socket pass) and checks `.cache/conformance-results.json`
-  against the manifest; `mise run coverage` enforces the coverage floor. The runner reaches the library only through
-  `conformance_adapter_test.go` (`withSeams`, `withWebhookNow`, `cfg`). A skip goes in `conformance-skips.json` with
-  its reason, and is forbidden from 1.0.0.
+  against the manifest; `mise run coverage` enforces the coverage floor. The runner reaches the library's internals
+  only through the exported test-only names of `export_test.go` (`SeamOptions`, `WebhookNowOptions`, `ClientBaseURL`,
+  `ResolvedDefaults`, `SDKVersion`, built on `withSeams`, `withWebhookNow` and `cfg`). A skip goes in
+  `conformance-skips.json` with its reason, and is forbidden from 1.0.0.

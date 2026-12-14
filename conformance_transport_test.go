@@ -1,4 +1,4 @@
-package alsoasked
+package alsoasked_test
 
 import (
 	"bytes"
@@ -21,14 +21,14 @@ import (
 	"unicode/utf8"
 )
 
-// cfScriptedExchange is one scripted exchange of a scenario and what the
+// scriptedExchange is one scripted exchange of a scenario and what the
 // transport saw of it.
-type cfScriptedExchange struct {
+type scriptedExchange struct {
 	id      string
 	step    string
 	lane    int
-	request cfJSONObject
-	reply   cfJSONObject
+	request jsonObject
+	reply   jsonObject
 	// dateOffset is the virtual time the reply's Date reports, since the scenario start.
 	dateOffset time.Duration
 	consumed   bool
@@ -36,17 +36,17 @@ type cfScriptedExchange struct {
 	failures   []string
 }
 
-// cfLoggedRequest is a request as the transport saw it, for the trace.
-type cfLoggedRequest struct {
+// loggedRequest is a request as the transport saw it, for the trace.
+type loggedRequest struct {
 	request string
 	at      time.Time
 	lane    int
 }
 
-// cfScriptedTransport is the in-process transport: it answers each request
+// scriptedTransport is the in-process transport: it answers each request
 // from the scenario's exchanges on the virtual clock of a synctest bubble
 // and checks everything the socket pass checks on the wire.
-type cfScriptedTransport struct {
+type scriptedTransport struct {
 	apiKey       string
 	basePath     string
 	start        time.Time
@@ -55,9 +55,9 @@ type cfScriptedTransport struct {
 	resolve func(ref string) (any, bool)
 
 	mu         sync.Mutex
-	exchanges  []*cfScriptedExchange
+	exchanges  []*scriptedExchange
 	unexpected []string
-	log        []cfLoggedRequest
+	log        []loggedRequest
 	laneByKey  map[string]int
 	laneStart  map[int]time.Time
 	origin     time.Time
@@ -65,30 +65,30 @@ type cfScriptedTransport struct {
 	limit time.Duration
 }
 
-// cfNewScriptedTransport builds the transport of a scenario run. origin is
+// newScriptedTransport builds the transport of a scenario run. origin is
 // the virtual time the scenario started, which windows count from.
-func cfNewScriptedTransport(scenario cfJSONObject, basePath, apiKey string, origin time.Time) (*cfScriptedTransport, error) {
-	start, err := cfStartOf(scenario)
+func newScriptedTransport(scenario jsonObject, basePath, apiKey string, origin time.Time) (*scriptedTransport, error) {
+	start, err := startOf(scenario)
 	if err != nil {
 		return nil, err
 	}
-	offset, _ := cfAsFloat(cfAsObject(scenario["clock"])["serverOffset"])
-	transport := &cfScriptedTransport{
-		apiKey: apiKey, basePath: basePath, start: start, serverOffset: cfSecondsOf(offset),
+	offset, _ := asFloat(asObject(scenario["clock"])["serverOffset"])
+	transport := &scriptedTransport{
+		apiKey: apiKey, basePath: basePath, start: start, serverOffset: secondsOf(offset),
 		laneByKey: map[string]int{}, laneStart: map[int]time.Time{}, origin: origin,
 	}
 	var dateOffset time.Duration
-	for _, item := range cfAsList(scenario["exchanges"]) {
-		spec := cfAsObject(item)
-		request := cfAsObject(spec["request"])
-		if window := cfAsList(request["window"]); len(window) == 2 {
-			seconds, _ := cfAsFloat(window[0])
-			dateOffset = cfSecondsOf(seconds)
+	for _, item := range asList(scenario["exchanges"]) {
+		spec := asObject(item)
+		request := asObject(spec["request"])
+		if window := asList(request["window"]); len(window) == 2 {
+			seconds, _ := asFloat(window[0])
+			dateOffset = secondsOf(seconds)
 		}
-		lane, _ := cfAsInt(spec["lane"])
-		transport.exchanges = append(transport.exchanges, &cfScriptedExchange{
-			id: cfAsString(spec["id"]), step: cfAsString(spec["step"]), lane: lane,
-			request: request, reply: cfAsObject(spec["reply"]), dateOffset: dateOffset,
+		lane, _ := asInt(spec["lane"])
+		transport.exchanges = append(transport.exchanges, &scriptedExchange{
+			id: asString(spec["id"]), step: asString(spec["step"]), lane: lane,
+			request: request, reply: asObject(spec["reply"]), dateOffset: dateOffset,
 		})
 	}
 	return transport, nil
@@ -96,14 +96,14 @@ func cfNewScriptedTransport(scenario cfJSONObject, basePath, apiKey string, orig
 
 // setLimit records the time-to-headers limit of the attempt that is
 // starting.
-func (s *cfScriptedTransport) setLimit(limit time.Duration) {
+func (s *scriptedTransport) setLimit(limit time.Duration) {
 	s.mu.Lock()
 	s.limit = limit
 	s.mu.Unlock()
 }
 
 // remaining counts the exchanges nothing consumed.
-func (s *cfScriptedTransport) remaining() int {
+func (s *scriptedTransport) remaining() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	count := 0
@@ -117,7 +117,7 @@ func (s *cfScriptedTransport) remaining() int {
 
 // problems lists what the run left wrong: an unconsumed exchange, a failed
 // request check and a request the script doesn't expect.
-func (s *cfScriptedTransport) problems() []string {
+func (s *scriptedTransport) problems() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []string
@@ -140,7 +140,7 @@ func (s *cfScriptedTransport) problems() []string {
 }
 
 // keysOf returns the Idempotency-Key of each exchange with an id in ids.
-func (s *cfScriptedTransport) keysOf(ids []string) []string {
+func (s *scriptedTransport) keysOf(ids []string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var keys []string
@@ -159,11 +159,11 @@ func (s *cfScriptedTransport) keysOf(ids []string) []string {
 // request takes the next free lane and keeps it, and a request without a key
 // takes the lane whose next exchange has its method and path. The caller
 // holds the lock.
-func (s *cfScriptedTransport) pickExchange(method, path, key string) *cfScriptedExchange {
+func (s *scriptedTransport) pickExchange(method, path, key string) *scriptedExchange {
 	if lane, ok := s.laneByKey[key]; ok && key != "" {
 		return s.laneHead(lane)
 	}
-	var pending []*cfScriptedExchange
+	var pending []*scriptedExchange
 	for _, exchange := range s.exchanges {
 		if !exchange.consumed {
 			pending = append(pending, exchange)
@@ -187,7 +187,7 @@ func (s *cfScriptedTransport) pickExchange(method, path, key string) *cfScripted
 }
 
 // laneHead is the next unconsumed exchange of a lane.
-func (s *cfScriptedTransport) laneHead(lane int) *cfScriptedExchange {
+func (s *scriptedTransport) laneHead(lane int) *scriptedExchange {
 	for _, exchange := range s.exchanges {
 		if exchange.lane == lane && !exchange.consumed {
 			return exchange
@@ -197,7 +197,7 @@ func (s *cfScriptedTransport) laneHead(lane int) *cfScriptedExchange {
 }
 
 // takeFreeLane binds the key to the first lane no key holds.
-func (s *cfScriptedTransport) takeFreeLane(pending []*cfScriptedExchange, key string) *cfScriptedExchange {
+func (s *scriptedTransport) takeFreeLane(pending []*scriptedExchange, key string) *scriptedExchange {
 	used := map[int]bool{}
 	for _, lane := range s.laneByKey {
 		used[lane] = true
@@ -213,14 +213,14 @@ func (s *cfScriptedTransport) takeFreeLane(pending []*cfScriptedExchange, key st
 
 // laneByPath is the head of the lane whose next request has the method and
 // path.
-func laneByPath(pending []*cfScriptedExchange, method, path string) *cfScriptedExchange {
+func laneByPath(pending []*scriptedExchange, method, path string) *scriptedExchange {
 	seen := map[int]bool{}
 	for _, exchange := range pending {
 		if exchange.lane == 0 || seen[exchange.lane] {
 			continue
 		}
 		seen[exchange.lane] = true
-		if cfAsString(exchange.request["method"]) == method && cfAsString(exchange.request["path"]) == path {
+		if asString(exchange.request["method"]) == method && asString(exchange.request["path"]) == path {
 			return exchange
 		}
 	}
@@ -228,7 +228,7 @@ func laneByPath(pending []*cfScriptedExchange, method, path string) *cfScriptedE
 }
 
 // RoundTrip answers a request from the script.
-func (s *cfScriptedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (s *scriptedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	var body []byte
 	if req.Body != nil {
 		body, _ = io.ReadAll(req.Body)
@@ -238,14 +238,14 @@ func (s *cfScriptedTransport) RoundTrip(req *http.Request) (*http.Response, erro
 	if !strings.HasPrefix(req.URL.Path, s.basePath) {
 		path = req.URL.Path
 	}
-	key := cfFirstHeader(req.Header, "Idempotency-Key")
+	key := firstHeader(req.Header, "Idempotency-Key")
 
 	s.mu.Lock()
 	exchange := s.pickExchange(req.Method, path, key)
 	if exchange == nil {
 		s.unexpected = append(s.unexpected, req.Method+" "+req.URL.Path)
 		s.mu.Unlock()
-		return cfPlainResponse(req, http.StatusTeapot, `{"message":"unexpected request"}`), nil
+		return plainResponse(req, http.StatusTeapot, `{"message":"unexpected request"}`), nil
 	}
 	exchange.consumed = true
 	now := time.Now()
@@ -254,7 +254,7 @@ func (s *cfScriptedTransport) RoundTrip(req *http.Request) (*http.Response, erro
 			s.laneStart[exchange.lane] = now
 		}
 	}
-	s.log = append(s.log, cfLoggedRequest{request: cfTraceRequest(req.Method, path, req.URL.Query().Encode()), at: now, lane: exchange.lane})
+	s.log = append(s.log, loggedRequest{request: traceRequest(req.Method, path, req.URL.Query().Encode()), at: now, lane: exchange.lane})
 	laneOrigin := s.origin
 	if exchange.lane != 0 {
 		laneOrigin = s.laneStart[exchange.lane]
@@ -270,18 +270,18 @@ func (s *cfScriptedTransport) RoundTrip(req *http.Request) (*http.Response, erro
 	return s.reply(req, exchange, limit)
 }
 
-// cfTraceRequest writes a request as the trace does: the method, the path
+// traceRequest writes a request as the trace does: the method, the path
 // after the base URL and the query with its keys sorted, which is how a
 // parsed query encodes.
-func cfTraceRequest(method, path, encodedQuery string) string {
+func traceRequest(method, path, encodedQuery string) string {
 	if encodedQuery == "" {
 		return method + " " + path
 	}
 	return method + " " + path + "?" + encodedQuery
 }
 
-// cfPlainResponse builds a small JSON response.
-func cfPlainResponse(req *http.Request, status int, body string) *http.Response {
+// plainResponse builds a small JSON response.
+func plainResponse(req *http.Request, status int, body string) *http.Response {
 	return &http.Response{
 		Status: fmt.Sprintf("%d %s", status, http.StatusText(status)), StatusCode: status,
 		Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
@@ -291,9 +291,9 @@ func cfPlainResponse(req *http.Request, status int, body string) *http.Response 
 	}
 }
 
-// cfHeaderValues lists every value of every header whose name matches
+// headerValues lists every value of every header whose name matches
 // without case.
-func cfHeaderValues(header http.Header, name string) []string {
+func headerValues(header http.Header, name string) []string {
 	var values []string
 	for key, list := range header {
 		if strings.EqualFold(key, name) {
@@ -303,8 +303,8 @@ func cfHeaderValues(header http.Header, name string) []string {
 	return values
 }
 
-func cfFirstHeader(header http.Header, name string) string {
-	if values := cfHeaderValues(header, name); len(values) > 0 {
+func firstHeader(header http.Header, name string) string {
+	if values := headerValues(header, name); len(values) > 0 {
 		return values[0]
 	}
 	return ""
@@ -313,65 +313,65 @@ func cfFirstHeader(header http.Header, name string) string {
 // check compares a request with its exchange's expectations and returns the
 // failures. Each reason opens with the key it fails on, which the negative
 // controls need.
-func (s *cfScriptedTransport) check(
-	exchange *cfScriptedExchange, req *http.Request, path string, body []byte,
+func (s *scriptedTransport) check(
+	exchange *scriptedExchange, req *http.Request, path string, body []byte,
 	elapsed, limit time.Duration,
 ) []string {
 	expected := exchange.request
 	var out []string
-	if want := cfAsString(expected["method"]); req.Method != want {
+	if want := asString(expected["method"]); req.Method != want {
 		out = append(out, fmt.Sprintf("method %s != %s", req.Method, want))
 	}
-	if want := cfAsString(expected["path"]); path != want {
+	if want := asString(expected["path"]); path != want {
 		out = append(out, fmt.Sprintf("path %s != %s", path, want))
 	}
-	out = append(out, cfCheckQuery(req, cfAsObject(expected["query"]))...)
-	out = append(out, s.checkHeaders(exchange, req, cfAsObject(expected["headers"]))...)
-	out = append(out, cfCheckBody(body, expected)...)
-	out = append(out, s.checkKeyRelation(exchange, cfFirstHeader(req.Header, "Idempotency-Key"), expected)...)
-	out = append(out, cfCheckWindow(expected, elapsed)...)
-	if want, ok := cfAsFloat(expected["timeToHeaders"]); ok {
+	out = append(out, checkQuery(req, asObject(expected["query"]))...)
+	out = append(out, s.checkHeaders(exchange, req, asObject(expected["headers"]))...)
+	out = append(out, checkBody(body, expected)...)
+	out = append(out, s.checkKeyRelation(exchange, firstHeader(req.Header, "Idempotency-Key"), expected)...)
+	out = append(out, checkWindow(expected, elapsed)...)
+	if want, ok := asFloat(expected["timeToHeaders"]); ok {
 		if got := limit.Seconds(); limit == 0 || math.Abs(got-want) > 0.05 {
-			out = append(out, fmt.Sprintf("timeToHeaders %s != %s", cfFormatSeconds(limit), cfShow(expected["timeToHeaders"])))
+			out = append(out, fmt.Sprintf("timeToHeaders %s != %s", formatSeconds(limit), show(expected["timeToHeaders"])))
 		}
 	}
 	return out
 }
 
-// cfCheckQuery compares the exact query: an absent expectation is an empty
+// checkQuery compares the exact query: an absent expectation is an empty
 // one, and a repeated name never matches.
-func cfCheckQuery(req *http.Request, want cfJSONObject) []string {
+func checkQuery(req *http.Request, want jsonObject) []string {
 	query := req.URL.Query()
 	ok := !strings.Contains(req.URL.RawQuery, ";") && len(query) == len(want)
 	for name, value := range want {
 		values := query[name]
-		if len(values) != 1 || values[0] != cfAsString(value) {
+		if len(values) != 1 || values[0] != asString(value) {
 			ok = false
 		}
 	}
 	if ok {
 		return nil
 	}
-	return []string{fmt.Sprintf("query %q != %s", req.URL.RawQuery, cfShow(want))}
+	return []string{fmt.Sprintf("query %q != %s", req.URL.RawQuery, show(want))}
 }
 
-func cfCheckWindow(expected cfJSONObject, elapsed time.Duration) []string {
-	window := cfAsList(expected["window"])
+func checkWindow(expected jsonObject, elapsed time.Duration) []string {
+	window := asList(expected["window"])
 	if len(window) != 2 {
 		return nil
 	}
-	low, _ := cfAsFloat(window[0])
-	high, _ := cfAsFloat(window[1])
+	low, _ := asFloat(window[0])
+	high, _ := asFloat(window[1])
 	const slack = time.Microsecond
-	if elapsed < cfSecondsOf(low)-slack || elapsed > cfSecondsOf(high)+slack {
-		return []string{fmt.Sprintf("window: request at %s outside %s..%s", cfFormatSeconds(elapsed), cfShow(window[0]), cfShow(window[1]))}
+	if elapsed < secondsOf(low)-slack || elapsed > secondsOf(high)+slack {
+		return []string{fmt.Sprintf("window: request at %s outside %s..%s", formatSeconds(elapsed), show(window[0]), show(window[1]))}
 	}
 	return nil
 }
 
 // checkKeyRelation checks sameIdempotencyKeyAs against the earlier exchange.
-func (s *cfScriptedTransport) checkKeyRelation(exchange *cfScriptedExchange, key string, expected cfJSONObject) []string {
-	same := cfAsString(expected["sameIdempotencyKeyAs"])
+func (s *scriptedTransport) checkKeyRelation(exchange *scriptedExchange, key string, expected jsonObject) []string {
+	same := asString(expected["sameIdempotencyKeyAs"])
 	if same == "" {
 		return nil
 	}
@@ -389,11 +389,11 @@ func (s *cfScriptedTransport) checkKeyRelation(exchange *cfScriptedExchange, key
 }
 
 // checkHeaders checks the required, forbidden and exactly-once headers.
-func (s *cfScriptedTransport) checkHeaders(exchange *cfScriptedExchange, req *http.Request, headers cfJSONObject) []string {
+func (s *scriptedTransport) checkHeaders(exchange *scriptedExchange, req *http.Request, headers jsonObject) []string {
 	var out []string
-	required := cfAsObject(headers["required"])
-	for _, name := range cfSortedKeys(required) {
-		values := cfHeaderValues(req.Header, name)
+	required := asObject(headers["required"])
+	for _, name := range sortedKeys(required) {
+		values := headerValues(req.Header, name)
 		switch {
 		case len(values) == 0:
 			out = append(out, "missing header "+name)
@@ -404,13 +404,13 @@ func (s *cfScriptedTransport) checkHeaders(exchange *cfScriptedExchange, req *ht
 			out = append(out, s.headerProblem(exchange, name, values[0], required[name])...)
 		}
 	}
-	for _, name := range cfAsStrings(headers["forbidden"]) {
-		if len(cfHeaderValues(req.Header, name)) > 0 {
+	for _, name := range asStrings(headers["forbidden"]) {
+		if len(headerValues(req.Header, name)) > 0 {
 			out = append(out, "forbidden header "+name)
 		}
 	}
-	for _, name := range cfAsStrings(headers["exactlyOnce"]) {
-		if count := len(cfHeaderValues(req.Header, name)); count != 1 {
+	for _, name := range asStrings(headers["exactlyOnce"]) {
+		if count := len(headerValues(req.Header, name)); count != 1 {
 			out = append(out, fmt.Sprintf("header %s was sent %d times, expected exactly once", name, count))
 		}
 	}
@@ -418,44 +418,44 @@ func (s *cfScriptedTransport) checkHeaders(exchange *cfScriptedExchange, req *ht
 }
 
 // headerProblem checks one required header's single value.
-func (s *cfScriptedTransport) headerProblem(_ *cfScriptedExchange, name, actual string, wanted any) []string {
+func (s *scriptedTransport) headerProblem(_ *scriptedExchange, name, actual string, wanted any) []string {
 	if text, ok := wanted.(string); ok {
 		return s.literalHeaderProblem(name, actual, text)
 	}
-	object := cfAsObject(wanted)
+	object := asObject(wanted)
 	switch {
-	case cfHas(object, "$ref"):
-		return s.boundHeaderProblem(name, actual, cfAsString(object["$ref"]))
-	case cfHas(object, "mediaType"):
+	case has(object, "$ref"):
+		return s.boundHeaderProblem(name, actual, asString(object["$ref"]))
+	case has(object, "mediaType"):
 		media := strings.ToLower(strings.TrimSpace(strings.SplitN(actual, ";", 2)[0]))
-		if want := strings.ToLower(cfAsString(object["mediaType"])); media != want {
+		if want := strings.ToLower(asString(object["mediaType"])); media != want {
 			return []string{fmt.Sprintf("header %s has media type %q, expected %s", name, media, want)}
 		}
-	case cfHas(object, "pattern"):
-		pattern, err := regexp.Compile(cfAsString(object["pattern"]))
+	case has(object, "pattern"):
+		pattern, err := regexp.Compile(asString(object["pattern"]))
 		if err != nil {
-			return []string{fmt.Sprintf("header %s pattern %q: %v", name, cfAsString(object["pattern"]), err)}
+			return []string{fmt.Sprintf("header %s pattern %q: %v", name, asString(object["pattern"]), err)}
 		}
 		if !pattern.MatchString(actual) {
-			return []string{fmt.Sprintf("header %s %q doesn't match %s", name, s.redact(actual), cfAsString(object["pattern"]))}
+			return []string{fmt.Sprintf("header %s %q doesn't match %s", name, s.redact(actual), asString(object["pattern"]))}
 		}
 	}
 	return nil
 }
 
-func (s *cfScriptedTransport) literalHeaderProblem(name, actual, wanted string) []string {
+func (s *scriptedTransport) literalHeaderProblem(name, actual, wanted string) []string {
 	switch wanted {
 	case "$any":
 		return nil
 	case "$uuid4":
-		if !cfUUID4Pattern.MatchString(actual) {
+		if !uuid4Pattern.MatchString(actual) {
 			return []string{fmt.Sprintf("header %s %q isn't a lowercase UUID v4", name, actual)}
 		}
 		return nil
 	case "$apiKey", "$sandboxKey":
 		want := s.apiKey
 		if wanted == "$sandboxKey" {
-			want = cfSandboxKey
+			want = sandboxKey
 		}
 		if actual != want {
 			return []string{fmt.Sprintf("header %s isn't the scenario's API key (%d characters sent)", name, len(actual))}
@@ -468,7 +468,7 @@ func (s *cfScriptedTransport) literalHeaderProblem(name, actual, wanted string) 
 	return nil
 }
 
-func (s *cfScriptedTransport) boundHeaderProblem(name, actual, ref string) []string {
+func (s *scriptedTransport) boundHeaderProblem(name, actual, ref string) []string {
 	if s.resolve == nil {
 		return nil
 	}
@@ -483,15 +483,15 @@ func (s *cfScriptedTransport) boundHeaderProblem(name, actual, ref string) []str
 }
 
 // redact hides the API key in a failure.
-func (s *cfScriptedTransport) redact(text string) string {
+func (s *scriptedTransport) redact(text string) string {
 	if s.apiKey == "" {
 		return text
 	}
 	return strings.ReplaceAll(text, s.apiKey, "<api key>")
 }
 
-// cfCheckBody compares the request body with the exchange's expectation.
-func cfCheckBody(body []byte, expected cfJSONObject) []string {
+// checkBody compares the request body with the exchange's expectation.
+func checkBody(body []byte, expected jsonObject) []string {
 	want, ok := expected["body"]
 	if !ok {
 		return nil
@@ -502,86 +502,86 @@ func cfCheckBody(body []byte, expected cfJSONObject) []string {
 		}
 		return nil
 	}
-	actual, err := cfDecodeJSON(body)
+	actual, err := decodeJSON(body)
 	if err != nil || !utf8.Valid(body) {
 		return []string{"body isn't UTF-8 JSON"}
 	}
-	types, err := cfRequestTypes()
+	types, err := requestTypes()
 	if err != nil {
 		return []string{err.Error()}
 	}
-	expectedJSON := cfAsObject(want)["json"]
-	if !cfJSONEqual(actual, expectedJSON, "", types) {
-		return []string{fmt.Sprintf("body %s != %s", cfShow(actual), cfShow(expectedJSON))}
+	expectedJSON := asObject(want)["json"]
+	if !jsonEqual(actual, expectedJSON, "", types) {
+		return []string{fmt.Sprintf("body %s != %s", show(actual), show(expectedJSON))}
 	}
 	return nil
 }
 
-// cfRequestTypes reads the JSON type of each request body field from
+// requestTypes reads the JSON type of each request body field from
 // spec/requests.json.
-var cfRequestTypes = sync.OnceValues(func() (map[string]string, error) {
-	raw, err := cfReadJSONFile(filepath.Join(cfConformanceDir, "spec", "requests.json"))
+var requestTypes = sync.OnceValues(func() (map[string]string, error) {
+	raw, err := readJSONFile(filepath.Join(conformanceDir, "spec", "requests.json"))
 	if err != nil {
 		return nil, err
 	}
 	types := map[string]string{}
-	for _, operation := range cfAsObject(cfAsObject(raw)["operations"]) {
-		for pointer, kind := range cfAsObject(cfAsObject(operation)["body"]) {
-			types[pointer] = cfAsString(kind)
+	for _, operation := range asObject(asObject(raw)["operations"]) {
+		for pointer, kind := range asObject(asObject(operation)["body"]) {
+			types[pointer] = asString(kind)
 		}
 	}
 	return types, nil
 })
 
-// cfJSONEqual compares parsed JSON. Key order doesn't matter. Where the
+// jsonEqual compares parsed JSON. Key order doesn't matter. Where the
 // request manifest says number, numbers compare by value; where it says
 // integer, both must be integer tokens; elsewhere 2 and 2.0 differ
 // (mock/server.py json_equal).
-func cfJSONEqual(actual, expected any, pointer string, types map[string]string) bool {
+func jsonEqual(actual, expected any, pointer string, types map[string]string) bool {
 	switch want := expected.(type) {
 	case bool:
 		got, ok := actual.(bool)
 		return ok && got == want
 	case json.Number:
 		got, ok := actual.(json.Number)
-		return ok && cfNumberTokensEqual(got, want, types[pointer])
-	case cfJSONObject:
-		return cfObjectsEqual(actual, want, pointer, types)
+		return ok && numberTokensEqual(got, want, types[pointer])
+	case jsonObject:
+		return objectsEqual(actual, want, pointer, types)
 	case []any:
-		return cfListsEqual(actual, want, pointer, types)
+		return listsEqual(actual, want, pointer, types)
 	default:
 		return actual == expected
 	}
 }
 
-func cfObjectsEqual(actual any, want cfJSONObject, pointer string, types map[string]string) bool {
-	got, ok := actual.(cfJSONObject)
+func objectsEqual(actual any, want jsonObject, pointer string, types map[string]string) bool {
+	got, ok := actual.(jsonObject)
 	if !ok || len(got) != len(want) {
 		return false
 	}
 	for key, item := range want {
 		other, present := got[key]
-		if !present || !cfJSONEqual(other, item, pointer+"/"+key, types) {
+		if !present || !jsonEqual(other, item, pointer+"/"+key, types) {
 			return false
 		}
 	}
 	return true
 }
 
-func cfListsEqual(actual any, want []any, pointer string, types map[string]string) bool {
+func listsEqual(actual any, want []any, pointer string, types map[string]string) bool {
 	got, ok := actual.([]any)
 	if !ok || len(got) != len(want) {
 		return false
 	}
 	for index, item := range want {
-		if !cfJSONEqual(got[index], item, pointer+"/*", types) {
+		if !jsonEqual(got[index], item, pointer+"/*", types) {
 			return false
 		}
 	}
 	return true
 }
 
-func cfNumberTokensEqual(got, want json.Number, kind string) bool {
+func numberTokensEqual(got, want json.Number, kind string) bool {
 	gotValue, gotErr := got.Float64()
 	wantValue, wantErr := want.Float64()
 	if gotErr != nil || wantErr != nil || gotValue != wantValue {
@@ -590,40 +590,40 @@ func cfNumberTokensEqual(got, want json.Number, kind string) bool {
 	if kind == "number" {
 		return true
 	}
-	return cfIsIntegerLiteral(got) == cfIsIntegerLiteral(want)
+	return isIntegerLiteral(got) == isIntegerLiteral(want)
 }
 
 // reply builds the scripted reply: its fault, delay, headers and body.
-func (s *cfScriptedTransport) reply(req *http.Request, exchange *cfScriptedExchange, limit time.Duration) (*http.Response, error) {
+func (s *scriptedTransport) reply(req *http.Request, exchange *scriptedExchange, limit time.Duration) (*http.Response, error) {
 	reply := exchange.reply
 	ctx := req.Context()
-	switch cfAsString(reply["fault"]) {
+	switch asString(reply["fault"]) {
 	case "timeout":
 		// The SDK's own timer ends the attempt; the extra hour is a safety net against a deadlock.
 		wait := limit
-		if want, ok := cfAsFloat(exchange.request["timeToHeaders"]); ok && limit == 0 {
-			wait = cfSecondsOf(want)
+		if want, ok := asFloat(exchange.request["timeToHeaders"]); ok && limit == 0 {
+			wait = secondsOf(want)
 		}
-		if err := cfWaitFor(ctx, wait+time.Hour); err != nil {
+		if err := waitFor(ctx, wait+time.Hour); err != nil {
 			return nil, err
 		}
 		return nil, errors.New("conformance: scripted timeout was never cut by the SDK")
 	case "reset-before-write", "reset-after-write":
 		return nil, &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
 	case "bad-encoding", "short-encoded-body":
-		return nil, fmt.Errorf("conformance: fault %s runs only through the mock server", cfAsString(reply["fault"]))
+		return nil, fmt.Errorf("conformance: fault %s runs only through the mock server", asString(reply["fault"]))
 	}
-	if delay, _ := cfAsFloat(reply["delayHeaders"]); delay > 0 {
-		if err := cfWaitFor(ctx, cfSecondsOf(delay)); err != nil {
+	if delay, _ := asFloat(reply["delayHeaders"]); delay > 0 {
+		if err := waitFor(ctx, secondsOf(delay)); err != nil {
 			return nil, err
 		}
 	}
-	body, err := cfReplyBody(reply)
+	body, err := replyBody(reply)
 	if err != nil {
 		return nil, err
 	}
 	status := 200
-	if value, ok := cfAsInt(reply["status"]); ok {
+	if value, ok := asInt(reply["status"]); ok {
 		status = value
 	}
 	header := s.replyHeader(exchange, status, len(body))
@@ -632,14 +632,14 @@ func (s *cfScriptedTransport) reply(req *http.Request, exchange *cfScriptedExcha
 		Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1, Header: header, Request: req,
 		ContentLength: int64(len(body)),
 	}
-	gap, _ := cfAsFloat(reply["bodyGap"])
-	scripted := &cfScriptedBody{
+	gap, _ := asFloat(reply["bodyGap"])
+	scripted := &scriptedBody{
 		ctx: ctx, data: body, gapAt: -1, truncateAt: -1, closed: make(chan struct{}),
 	}
 	if gap > 0 && len(body) > 0 {
-		scripted.gapAt, scripted.gap = len(body)/2, cfSecondsOf(gap)
+		scripted.gapAt, scripted.gap = len(body)/2, secondsOf(gap)
 	}
-	if cfAsString(reply["fault"]) == "truncated-body" {
+	if asString(reply["fault"]) == "truncated-body" {
 		scripted.truncateAt = len(body) / 2
 	}
 	if status == http.StatusNoContent || len(body) == 0 {
@@ -652,21 +652,21 @@ func (s *cfScriptedTransport) reply(req *http.Request, exchange *cfScriptedExcha
 
 // replyHeader builds the response header: the scripted pairs, the Date the
 // mock server would send, and a Content-Length.
-func (s *cfScriptedTransport) replyHeader(exchange *cfScriptedExchange, status, length int) http.Header {
+func (s *scriptedTransport) replyHeader(exchange *scriptedExchange, status, length int) http.Header {
 	reply := exchange.reply
 	header := http.Header{}
 	omitted := map[string]bool{}
-	for _, name := range cfAsStrings(reply["omitHeaders"]) {
+	for _, name := range asStrings(reply["omitHeaders"]) {
 		omitted[strings.ToLower(name)] = true
 	}
 	dateSet := false
-	for _, item := range cfAsList(reply["headers"]) {
-		pair := cfAsList(item)
+	for _, item := range asList(reply["headers"]) {
+		pair := asList(item)
 		if len(pair) != 2 {
 			continue
 		}
-		name := cfAsString(pair[0])
-		header.Add(name, cfAsString(pair[1]))
+		name := asString(pair[0])
+		header.Add(name, asString(pair[1]))
 		dateSet = dateSet || strings.EqualFold(name, "Date")
 	}
 	if !dateSet && !omitted["date"] {
@@ -679,8 +679,8 @@ func (s *cfScriptedTransport) replyHeader(exchange *cfScriptedExchange, status, 
 	return header
 }
 
-// cfWaitFor sleeps on the virtual clock until d has passed or ctx ends.
-func cfWaitFor(ctx context.Context, d time.Duration) error {
+// waitFor sleeps on the virtual clock until d has passed or ctx ends.
+func waitFor(ctx context.Context, d time.Duration) error {
 	if d <= 0 {
 		return ctx.Err()
 	}
@@ -694,9 +694,9 @@ func cfWaitFor(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// cfScriptedBody is a response body that streams on the virtual clock: it
+// scriptedBody is a response body that streams on the virtual clock: it
 // can pause once mid-body (bodyGap) or end early with an unexpected EOF.
-type cfScriptedBody struct {
+type scriptedBody struct {
 	ctx        context.Context //nolint:containedctx // The body reads under the request's context, as net/http's does.
 	data       []byte
 	pos        int
@@ -710,7 +710,7 @@ type cfScriptedBody struct {
 
 // Read returns the next bytes, pausing and failing as the scripted reply
 // says.
-func (b *cfScriptedBody) Read(p []byte) (int, error) {
+func (b *scriptedBody) Read(p []byte) (int, error) {
 	select {
 	case <-b.closed:
 		return 0, errors.New("http: read on closed response body")
@@ -750,13 +750,13 @@ func (b *cfScriptedBody) Read(p []byte) (int, error) {
 }
 
 // Close ends the body.
-func (b *cfScriptedBody) Close() error {
+func (b *scriptedBody) Close() error {
 	b.closeOnce.Do(func() { close(b.closed) })
 	return nil
 }
 
-// cfBodyOf reads a body for tests of the transport itself.
-func cfBodyOf(response *http.Response) ([]byte, error) {
+// bodyOf reads a body for tests of the transport itself.
+func bodyOf(response *http.Response) ([]byte, error) {
 	var buffer bytes.Buffer
 	_, err := io.Copy(&buffer, response.Body)
 	_ = response.Body.Close()
