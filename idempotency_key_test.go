@@ -22,11 +22,11 @@ func (c *requestCounter) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusInternalServerError, Header: http.Header{}, Body: http.NoBody, Request: req}, nil
 }
 
-// TestMalformedIdempotencyKeysAreRefusedLocally is the Go form of steps s2 to
-// s9 of requests/malformed-idempotency-key: each key breaks one rule of the
+// TestMalformedIdempotencyKeysAreRefusedLocally is the Go form of steps s1 to
+// s8 of requests/malformed-idempotency-key: each key breaks one rule of the
 // format, and both calls that take one raise an *InvalidArgumentError naming
-// SearchOptions.IdempotencyKey and send nothing. Step s1, the empty key, is not
-// here because in Go it means "generate one".
+// SearchOptions.IdempotencyKey and send nothing. The empty key is not here
+// because in Go it means "generate one".
 func TestMalformedIdempotencyKeysAreRefusedLocally(t *testing.T) {
 	t.Parallel()
 	keys := map[string]string{
@@ -75,9 +75,10 @@ func TestMalformedIdempotencyKeysAreRefusedLocally(t *testing.T) {
 	}
 }
 
-// TestAnEmptyIdempotencyKeyMeansGenerateOne documents why the conformance
-// skips step s1: the frozen SearchOptions doc says "" makes the SDK generate a
-// key, so the call is valid and sends its request.
+// TestAnEmptyIdempotencyKeyMeansGenerateOne documents why Go doesn't run
+// requests/empty-idempotency-key, which is onlyFor the other five SDKs: the
+// SearchOptions doc says "" makes the SDK generate a key, so the call is valid
+// and sends its request.
 func TestAnEmptyIdempotencyKeyMeansGenerateOne(t *testing.T) {
 	t.Parallel()
 	counter := &requestCounter{}

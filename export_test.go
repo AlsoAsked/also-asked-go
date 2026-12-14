@@ -5,9 +5,10 @@ import (
 	"time"
 )
 
-// WithWebhookNowForTesting gives the external tests the webhook clock option.
-func WithWebhookNowForTesting(now time.Time) WebhookOption {
-	return withWebhookNow(func() time.Time { return now })
+// WithWebhookNowForTesting gives the external tests the option that replaces
+// the clock of the webhook tolerance check.
+func WithWebhookNowForTesting(now func() time.Time) WebhookOption {
+	return withWebhookNow(now)
 }
 
 // SDKVersion is the SDK's version, which the conformance results file records.
@@ -46,11 +47,6 @@ func SeamOptions(s RunnerSeams) []ClientOption {
 		set.onAttempt = s.OnAttempt
 	}
 	return []ClientOption{withSeams(set)}
-}
-
-// WebhookNowOptions turns the webhook clock into the options that set it.
-func WebhookNowOptions(now func() time.Time) []WebhookOption {
-	return []WebhookOption{withWebhookNow(now)}
 }
 
 // ClientBaseURL is the base URL a client sends to.

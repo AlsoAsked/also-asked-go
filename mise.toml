@@ -74,7 +74,7 @@ run = [
   "rm -rf .cache/nofixtures && mkdir -p .cache/nofixtures",
   "git ls-files -z | grep -zvE '^(conformance($|/)|examples/)' | tar --null -T - -cf - | tar -xf - -C .cache/nofixtures",
   "cd .cache/nofixtures && env -u CI go test -count=1 ./... && test ! -e .cache",
-  "cd .cache/nofixtures && if env CI=true go test -count=1 -run '^TestConformanceFixturesArePresent$' . >/dev/null 2>&1; then echo 'the missing-fixtures test passed without conformance/ under CI=true'; exit 1; fi",
+  "cd .cache/nofixtures && status=0; out=\"$(env CI=true go test -count=1 -run '^TestConformanceFixturesArePresent$' . 2>&1)\" || status=$?; echo \"$out\" | tail -5; if [ \"$status\" -eq 0 ] || ! echo \"$out\" | grep -q -e '--- FAIL: TestConformanceFixturesArePresent'; then echo 'under CI=true the missing-fixtures test must fail by itself, and it did not'; exit 1; fi",
 ]
 
 [tasks.coverage]

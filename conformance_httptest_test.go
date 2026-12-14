@@ -22,11 +22,10 @@ type httptestSession struct {
 }
 
 // httptestHost serves scenarios from a Go [httptest.Server], with the
-// in-process
-// matcher as its handler: the extra pass that sends every scenario through
-// net/http's real client transport on every Go version, with no Python. It
-// plays the part of the mock server for a socket-pass run, so the SDK keeps a
-// manual clock and the windows aren't checked.
+// in-process matcher as its handler: the extra pass that sends every scenario
+// through net/http's real client transport on every Go version, with no
+// Python. It plays the part of the mock server for a socket-pass run, so the
+// SDK keeps a manual clock and the windows aren't checked.
 type httptestHost struct {
 	server   *httptest.Server
 	manifest *manifest
@@ -222,8 +221,7 @@ func abortConnection(w http.ResponseWriter) {
 }
 
 // TestConformanceThroughAnHTTPTestServer is the extra pass of plan section 3:
-// every scenario that the socket pass runs, served by a Go
-// [httptest.Server]
+// every scenario that the socket pass runs, served by a Go [httptest.Server]
 // with the in-process matcher as its handler, in every matrix cell. It is not
 // reported in the results file.
 func TestConformanceThroughAnHTTPTestServer(t *testing.T) { //nolint:paralleltest // Scenarios set the process environment.

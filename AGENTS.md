@@ -18,6 +18,7 @@
   library's exported API. `go test` runs its in-process pass; `mise run conformance` adds the wire cases (or,
   with `ALSOASKED_PASSES=in-process,socket`, the whole socket pass) and checks `.cache/conformance-results.json`
   against the manifest; `mise run coverage` enforces the coverage floor. The runner reaches the library's internals
-  only through the exported test-only names of `export_test.go` (`SeamOptions`, `WebhookNowOptions`, `ClientBaseURL`,
-  `ResolvedDefaults`, `SDKVersion`, built on `withSeams`, `withWebhookNow` and `cfg`). A skip goes in
+  only through the exported test-only names of `export_test.go` (`SeamOptions` with its `RunnerSeams`,
+  `WithWebhookNowForTesting`, `ClientBaseURL`, `ResolvedDefaults` and `SDKVersion`, built on `withSeams`,
+  `withWebhookNow` and `cfg`). A skip goes in
   `conformance-skips.json` with its reason, and is forbidden from 1.0.0.

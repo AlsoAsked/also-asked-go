@@ -111,7 +111,7 @@ func verifyVector(vector jsonObject, form string, body []byte, moment time.Time)
 		}
 	}()
 	key := asString(vector["signingKey"])
-	options := alsoasked.WebhookNowOptions(func() time.Time { return moment })
+	options := []alsoasked.WebhookOption{alsoasked.WithWebhookNowForTesting(func() time.Time { return moment })}
 	if limit, ok := asFloat(vector["maxBodyBytes"]); ok {
 		options = append(options, alsoasked.WithMaxBodyBytes(int64(limit)))
 	}
