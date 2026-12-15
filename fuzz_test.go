@@ -1,7 +1,9 @@
 package alsoasked
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"net/http"
 	"reflect"
 	"testing"
@@ -138,6 +140,42 @@ func FuzzVerifyWebhookSigned(f *testing.F) {
 			t.Errorf("a body signed %d s from the clock was refused: %v", offsetSeconds, verification.Reason)
 		case (offsetSeconds < -300 || offsetSeconds > 300) && (!refused || verification.Reason != WebhookVerificationReasonTimestampOutsideTolerance):
 			t.Errorf("a body signed %d s from the clock gave %v", offsetSeconds, err)
+		}
+	})
+}
+
+// FuzzVerifyWebhookRequest gives the request form arbitrary bodies, headers,
+// keys and caps: it returns an event or one of its typed errors, never a
+// panic, and never reads past the cap.
+func FuzzVerifyWebhookRequest(f *testing.F) {
+	body := alsoaskedtest.SampleWebhookBody()
+	signed := alsoaskedtest.SignWebhookForTesting(body, fuzzKey, fuzzNow)
+	f.Add(body, signed.Get("X-Alsoasked-Timestamp"), signed.Get("X-Alsoasked-Signature"), fuzzKey, int64(1<<20))
+	f.Add([]byte(`{}`), "123", "00", "short", int64(10))
+	f.Add([]byte(``), "", "", "", int64(0))
+	f.Fuzz(func(t *testing.T, raw []byte, timestamp, signature, key string, capBytes int64) {
+		limit := capBytes & 0xffff
+		headers := http.Header{}
+		headers.Set("X-Alsoasked-Timestamp", timestamp)
+		headers.Set("X-Alsoasked-Signature", signature)
+		request := &http.Request{
+			Method:        http.MethodPost,
+			Header:        headers,
+			Body:          io.NopCloser(bytes.NewReader(raw)),
+			ContentLength: int64(len(raw)),
+		}
+		_, err := VerifyWebhookRequest(request, key,
+			WithWebhookNowForTesting(func() time.Time { return fuzzNow }),
+			WithMaxBodyBytes(limit))
+		if err != nil {
+			var verification *WebhookVerificationError
+			var malformed *WebhookMalformedBodyError
+			var configuration *ConfigurationError
+			var tooLarge *WebhookBodyTooLargeError
+			if !errors.As(err, &verification) && !errors.As(err, &malformed) &&
+				!errors.As(err, &configuration) && !errors.As(err, &tooLarge) {
+				t.Errorf("an untyped webhook request error: %T %v", err, err)
+			}
 		}
 	})
 }

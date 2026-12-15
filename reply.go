@@ -55,8 +55,9 @@ func (r *reply) isRedirect() bool {
 }
 
 // value returns a header's value, matched case-insensitively. A header that
-// occurs more than once is joined with a comma and a space, as Fetch does: the
-// grammar of every header the SDK reads refuses the result.
+// occurs more than once is joined with a comma and a space, as Fetch does. A
+// header whose fields are a single value (Allow, Location, Content-Type) uses
+// singleValue, so a join counts as absent instead of being read.
 func (r *reply) value(name string) (string, bool) {
 	var values []string
 	for key, vs := range r.header {
@@ -68,6 +69,25 @@ func (r *reply) value(name string) (string, bool) {
 		return "", false
 	}
 	return strings.Join(values, ", "), true
+}
+
+// singleValue returns a header's value only when it was sent exactly once. A
+// header that occurs more than once counts as absent.
+func (r *reply) singleValue(name string) (string, bool) {
+	var value string
+	count := 0
+	for key, values := range r.header {
+		if strings.EqualFold(key, name) {
+			count += len(values)
+			if len(values) > 0 {
+				value = values[len(values)-1]
+			}
+		}
+	}
+	if count != 1 {
+		return "", false
+	}
+	return value, true
 }
 
 // identifier returns an identifier header (X-Request-Id, CF-Ray), or "" when
@@ -249,8 +269,8 @@ func isReplayed(r *reply) bool {
 
 // metaOf returns the response's metadata with the search's key and whether
 // the server replayed it, filling in a body Ray ID for an error response.
-func metaOf(r *reply, key string) *ResponseMeta {
-	meta := r.responseMeta(key, isReplayed(r))
+func metaOf(r *reply, key string, replayed bool) *ResponseMeta {
+	meta := r.responseMeta(key, replayed)
 	if meta.RayID == "" {
 		meta.RayID = r.observedRayID()
 	}

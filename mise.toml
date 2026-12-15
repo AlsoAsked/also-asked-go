@@ -113,6 +113,7 @@ description = "Format check, vet and build the examples module (its own go.mod) 
 dir = "examples"
 run = [
   "golangci-lint fmt --config ../.golangci.yml --diff ./core/... ./jobs/... ./serverless/... ./webhooks/nethttp/... ./internal/...",
+  "golangci-lint run --config ../.golangci.yml ./core/... ./jobs/... ./serverless/... ./webhooks/nethttp/... ./internal/...",
   "go vet ./core/... ./jobs/... ./serverless/... ./webhooks/nethttp/... ./internal/...",
   "go build ./core/... ./jobs/... ./serverless/... ./webhooks/nethttp/... ./internal/...",
   # The manifest is the module's, so this one check can't leave chi and gin out.
@@ -172,7 +173,7 @@ description = "Copy the example regions into README.md"
 run = "python3 conformance/tools/snippets.py write --language go --target README.md"
 
 [tasks.check]
-description = "Run every check CI runs on a push"
+description = "Run the main checks CI runs on a push (fuzz, examples tests/run, package, smoke and the socket pass are separate)"
 depends = ["lint", "test", "nofixtures", "vuln", "apidiff", "names", "examples", "conformance", "coverage"]
 
 [tasks.sync-shared]

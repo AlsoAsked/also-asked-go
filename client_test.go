@@ -829,7 +829,7 @@ func TestLocalValidationSendsNothing(t *testing.T) {
 			return err
 		}, "WithWaitTimeout"},
 		"key too long": {func(c *Client) error {
-			_, err := c.StartSearch(t.Context(), []string{"a"}, &SearchOptions{IdempotencyKey: string(make([]byte, 256))})
+			_, err := c.StartSearch(t.Context(), []string{"a"}, &SearchOptions{IdempotencyKey: strings.Repeat("a", 256)})
 			return err
 		}, "IdempotencyKey"},
 		"key with comma": {func(c *Client) error {

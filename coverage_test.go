@@ -103,8 +103,9 @@ func TestWebhookBodiesOfTheWrongShapeAreMalformed(t *testing.T) {
 		"a query that isn't an object":       `{"id":"a","queries":["x"]}`,
 		"an event without a search ID":       `{"event_id":"e"}`,
 	} {
-		if _, err := readWebhook([]byte(body)); err == nil {
-			t.Errorf("%s: decoded", name)
+		_, err := readWebhook([]byte(body))
+		if !errors.Is(err, errWebhookBody) {
+			t.Errorf("%s: err = %v, want errWebhookBody", name, err)
 		}
 	}
 	event, err := readWebhook([]byte(`{"id":"a","status":"running","queries":[]}`))
@@ -192,6 +193,14 @@ func TestContextEndsAreToldApart(t *testing.T) {
 	if got := loop.ctxEnd(expired); got != endDeadline {
 		t.Errorf("an expired context ended as %v", got)
 	}
+	if got := loop.ctxEnd(t.Context()); got != endNone {
+		t.Errorf("an active context ended as %v", got)
+	}
+	cancelled, cancelIt := context.WithCancel(t.Context())
+	cancelIt()
+	if got := loop.ctxEnd(cancelled); got != endCancel {
+		t.Errorf("a cancelled context ended as %v", got)
+	}
 }
 
 // serverError answers every request with a 500.
@@ -236,10 +245,9 @@ func TestARetryStopsForADeadlineOnTheSDKsClock(t *testing.T) {
 			return serverError(req)
 		}
 		_, err := funcClient(t, transport, ahead).GetAccount(ctx)
-		if _, isTimeout := errors.AsType[*APITimeoutError](err); !isTimeout {
-			if _, isAPI := errors.AsType[*APIError](err); !isAPI {
-				t.Errorf("err = %v", err)
-			}
+		timeout, isTimeout := errors.AsType[*APITimeoutError](err)
+		if !isTimeout || !errors.Is(err, context.DeadlineExceeded) || timeout.Attempts != 1 {
+			t.Errorf("err = %#v", err)
 		}
 	})
 }
@@ -254,8 +262,8 @@ func TestARetryStopsForAnExpiredWaitBound(t *testing.T) {
 			return serverError(req)
 		}
 		_, err := funcClient(t, slow, zeroJitter()).PerformSearch(t.Context(), []string{"a", "b"}, nil, WithWaitTimeout(time.Millisecond))
-		if err == nil {
-			t.Error("a search that out-waited its bound succeeded")
+		if unknown, ok := errors.AsType[*SearchOutcomeUnknownError](err); !ok || unknown.Attempts != 1 {
+			t.Errorf("err = %#v", err)
 		}
 	})
 }

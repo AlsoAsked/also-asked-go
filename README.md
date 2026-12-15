@@ -73,14 +73,17 @@ Three things to know before you build on this:
 Search          ID, Status, Depth, Language, Region, CreatedAt
 ├─ Meta         RequestID, Credits, RateLimit
 └─ Queries[]    one Query per term: Term, Status
-   └─ Results[]     Result: Question, AnswerExcerpt, AnswerHref, AnswerPageTitle, AiOverview, Position
+   └─ Results[]     Result: Question, AnswerExcerpt, AnswerHref, AnswerPageTitle, AiOverview,
+                    AiOverviewHrefs, AiOverviewPageTitles, Position
       └─ Results[]  the child questions, down to the search's depth
 ```
 
-`ResultsDepthFirst()` on a search, query or result walks the whole tree in one loop.
+`ResultsDepthFirst()` on a search or query walks the whole tree in one loop; on a result it walks its descendants,
+starting with its children.
 
-The shorter examples below are the body of a `main` like this one: they use its imports and, where they need it, its
-`client`. Each is a complete program in [`examples/`](https://github.com/AlsoAsked/also-asked-go/tree/main/examples).
+Each shorter example below is the marked snippet region of a complete program in
+[`examples/`](https://github.com/AlsoAsked/also-asked-go/tree/main/examples); some need extra imports or helper
+functions shown in the linked program.
 
 ## What the client does
 
@@ -284,19 +287,23 @@ its `Cause` field, so a retry loop built on the sentinels never resends the sear
 An error from `PerformSearch` that has a `SearchID` is the failed poll's own error, so a typed 500 still matches
 `ErrServer`, but the search was created and charged: its `Retryable` is false and its message says to call
 `WaitForSearch` with that `SearchID`. A retry loop must check `Retryable` or `SearchID`, never only
-`errors.Is(err, alsoasked.ErrServer)`.
+`errors.Is(err, alsoasked.ErrServer)`. A typed `not_found` is the exception: the search is gone from the search
+history, so its message has no such advice and the search must be performed again with a new idempotency key.
 
 | Error | When |
 |---|---|
 | `*APIError` | The API answered with an error; `StatusCode` has the HTTP status. Its sentinels include `ErrAuthentication`, `ErrInsufficientPlan`, `ErrInsufficientCredits`, `ErrValidation`, `ErrNotFound`, `ErrRateLimit` and `ErrServer`. |
-| `*APIConnectionError`, `*APITimeoutError` | No response arrived. |
+| `*APIConnectionError`, `*APITimeoutError` | No response arrived, or a 2xx body was cut off or failed to decompress mid-transfer. |
 | `*SearchOutcomeUnknownError` | A search was sent but no answer came back, so it may exist. See the next section. |
 | `*SearchWaitTimeoutError` | The search is still running. Carry on with `WaitForSearch` and the error's `SearchID`. |
+| `*SearchDeletedError` | The wait saw the search deleted. Perform a new search with a new key. |
+| `*UnexpectedResponseError` | The API redirected, or a 2xx body didn't decode. |
 | `*ConfigurationError`, `*InvalidArgumentError` | The key, an option or an argument is wrong; nothing was sent. |
 
-The SDK already retries connection failures, 5xx responses and short rate-limit waits, twice by default. The rate limit
-is 200 requests per rolling 5 minutes, per API key and per IP address. Every error type has `Retryable` and, for
-support, `RequestID`.
+The SDK already retries connection failures, 5xx responses other than 525 and 526, a 2xx body cut off mid-transfer,
+and short rate-limit waits, twice by default. A 409 `idempotency_key_in_progress` retry and a poll's 429 retry have
+their own rules and don't count against `WithMaxRetries`. The rate limit is 200 requests per rolling 5 minutes, per
+API key and per IP address. Every error type has `Retryable` and, for support, `RequestID`.
 
 ## Retrying without paying twice
 
@@ -383,14 +390,14 @@ fmt.Println("Credits:", account.Credits)
 | Option | Default | What it does |
 |---|---|---|
 | `WithEnvironment` | from the key | Insist on `alsoasked.EnvironmentSandbox` or `alsoasked.EnvironmentLive`; a key for the other one is a `*ConfigurationError`. Use it in tests. |
-| `WithRequestTimeout` | 30 seconds, or 130 for a one-term `PerformSearch` | How long to wait for each response. |
-| `WithMaxRetries` | 2 | Automatic retries. 0 turns them off. |
-| `WithMaxRetryWait` | 60 seconds | The longest rate-limit wait the SDK sleeps through before it returns the error instead. |
+| `WithRequestTimeout` | 30 seconds, or 130 for a synchronous one-term `PerformSearch` | How long to wait for each response's headers; body reads have a separate 30-second inactivity limit. |
+| `WithMaxRetries` | 2 | Automatic retries of no-response, 5xx (except 525 and 526) and non-poll 429 results; 0 turns those off, but 409 and poll-429 rules still apply. |
+| `WithMaxRetryWait` | 60 seconds | The longest usable `Retry-After` the SDK sleeps through before it returns the rate-limit error instead; a 429 without a usable `Retry-After` still retries with backoff, and polls are bounded by the wait timeout instead. |
 | `WithHTTPClient` | a client on a copy of `http.DefaultTransport` | Your own `*http.Client`, for its transport (TLS, proxy, connection pool). The SDK never follows a redirect, whatever the client's `CheckRedirect` says, and sets the time limits itself. |
 | `WithBaseURL` | from the key | Another server, such as a mock. `NewClientFromEnv` also reads `ALSOASKED_BASE_URL`. |
 | `WithUserAgentSuffix` | none | Text added to the `User-Agent` header. |
 
-Every method takes a `context.Context` first: its deadline, or cancelling it, bounds the whole call, retries included.
+Every API call takes a `context.Context` first: its deadline, or cancelling it, bounds the whole call, retries included.
 `PerformSearch` and `WaitForSearch` also take `alsoasked.WithWaitTimeout`, 20 minutes by default. A serverless handler
 sets a deadline on each call; see [serverless](examples/serverless/lambda/main.go). With `WithHTTPClient`, the
 transport is yours: see [custom_http_client](examples/core/custom_http_client/main.go).

@@ -27,7 +27,9 @@ func main() {
 	handle(body, signed, signingKey, alsoasked.EnvironmentLive)
 }
 
-// handle returns the HTTP status to answer a delivery with.
+// handle prints what to answer a delivery with.
+//
+//nolint:unparam // The example shows the status each delivery gets even though main prints only the messages.
 func handle(rawBody []byte, headers http.Header, signingKey string, appEnvironment alsoasked.Environment) int {
 	event, err := alsoasked.VerifyWebhook(rawBody, headers, signingKey)
 	if err != nil {

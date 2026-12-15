@@ -1,3 +1,4 @@
+// Command catch_errors shows the few error branches most handlers need.
 package main
 
 import (

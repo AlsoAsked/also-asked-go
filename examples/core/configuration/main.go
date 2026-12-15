@@ -1,3 +1,4 @@
+// Command configuration shows NewClientFromEnv with client options.
 package main
 
 import (

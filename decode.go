@@ -157,7 +157,11 @@ func parseTimestampText(text string) (time.Time, bool) {
 	if t.Day() != day || int(t.Month()) != month {
 		return time.Time{}, false
 	}
-	return t.Add(-time.Duration(offset) * time.Minute), true
+	utc := t.Add(-time.Duration(offset) * time.Minute)
+	if utc.Year() < 1 || utc.Year() > 9999 {
+		return time.Time{}, false
+	}
+	return utc, true
 }
 
 // epoch is what a missing or unusable timestamp decodes to.

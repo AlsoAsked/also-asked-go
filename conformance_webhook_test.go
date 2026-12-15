@@ -140,6 +140,9 @@ func verifyVector(vector jsonObject, form string, body []byte, moment time.Time)
 // expectation.
 func checkVector(vector jsonObject, outcome vectorOutcome) []string {
 	expected := asObject(vector["expect"])
+	if failures := checkVectorExpectedKeys(expected); len(failures) > 0 {
+		return failures
+	}
 	if want, ok := expected["event"]; ok {
 		if outcome.err != nil {
 			return []string{fmt.Sprintf("event: got %s: %s", errorClass(outcome.err), safeError(outcome.err))}
@@ -147,7 +150,9 @@ func checkVector(vector jsonObject, outcome vectorOutcome) []string {
 		if outcome.event == nil {
 			return []string{"event: the call returned neither an event nor an error"}
 		}
-		return mismatches(dumpEvent(outcome.event), want, "event")
+		failures := mismatches(dumpEvent(outcome.event), want, "event")
+		failures = append(failures, checkReads(vector, outcome)...)
+		return failures
 	}
 	if outcome.err == nil {
 		return []string{fmt.Sprintf("error: expected %s, got an event", asString(asObject(expected["error"])["class"]))}
@@ -176,6 +181,16 @@ func checkVector(vector jsonObject, outcome vectorOutcome) []string {
 		}
 	}
 	return failures
+}
+
+// checkVectorExpectedKeys refuses an expectation key the checker doesn't know.
+func checkVectorExpectedKeys(expected jsonObject) []string {
+	for key := range expected {
+		if key != "event" && key != "error" {
+			return []string{"unknown expectation key " + key}
+		}
+	}
+	return nil
 }
 
 // checkReads checks how much of the body was read and whether the reader

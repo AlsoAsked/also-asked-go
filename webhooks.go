@@ -55,10 +55,12 @@ func VerifyWebhook(
 // GiB by default) and verifies it with r's headers, as [VerifyWebhook] does.
 // Past the cap it stops reading and returns a [*WebhookBodyTooLargeError],
 // before any header check; answer it with 413. It takes the body as received,
-// so no middleware may have read or decoded it. Any other error that isn't
-// one of the webhook errors is the body's read error, wrapped (a client that
-// disconnected, or an [*http.MaxBytesError] from your own middleware); answer
-// it with 500.
+// so no middleware may have read or decoded it. An invalid signing key is a
+// [*ConfigurationError] and a negative WithMaxBodyBytes is an
+// [*InvalidArgumentError], both before reading the body. Any other error that
+// isn't one of the webhook errors is the body's read error, wrapped (a client
+// that disconnected, or an [*http.MaxBytesError] from your own middleware);
+// answer it with 500.
 func VerifyWebhookRequest(r *http.Request, signingKey string, opts ...WebhookOption) (*WebhookEvent, error) {
 	settings := applyWebhookOptions(opts)
 	if err := validateSigningKey(signingKey); err != nil {

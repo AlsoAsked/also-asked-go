@@ -3,6 +3,7 @@ package alsoasked
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -33,7 +34,11 @@ type answerFields struct {
 
 // retryAfter returns the parsed Retry-After of a response.
 func (e *requestErrors) retryAfter(r *reply) *time.Duration {
-	if d, ok := parseRetryAfter(r, e.now()); ok {
+	now := r.arrivedAt
+	if now.IsZero() {
+		now = e.now()
+	}
+	if d, ok := parseRetryAfter(r, now); ok {
 		return &d
 	}
 	return nil
@@ -44,7 +49,7 @@ func (e *requestErrors) retryAfter(r *reply) *time.Duration {
 // last response, whose Retry-After counts from when it arrived.
 func (e *requestErrors) answer(ex *exchange, r *reply, key string) (meta *ResponseMeta, retryAfter *time.Duration) {
 	if r != nil {
-		return metaOf(r, key), e.retryAfter(r)
+		return metaOf(r, key, ex.replayedFor(r)), e.retryAfter(r)
 	}
 	last := ex.lastReply
 	if last == nil {
@@ -53,7 +58,7 @@ func (e *requestErrors) answer(ex *exchange, r *reply, key string) (meta *Respon
 	if d, ok := parseRetryAfter(last, last.arrivedAt); ok {
 		retryAfter = &d
 	}
-	return metaOf(last, key), retryAfter
+	return metaOf(last, key, ex.replayedFor(last)), retryAfter
 }
 
 // fieldsOf returns the fields every error carries from the metadata and
@@ -111,13 +116,13 @@ func classifyResponse(status int, typed *typedBody) classified {
 // untypedMessage returns the message of a response without a usable typed body.
 func untypedMessage(r *reply, body jsonObject, retryAfter *time.Duration) string {
 	status := strconv.Itoa(r.status)
-	contentType, hasContentType := r.value("Content-Type")
+	contentType, hasContentType := r.singleValue("Content-Type")
 	if body != nil {
-		if _, isNumber := body["status"].(json.Number); isNumber {
-			return cloudflareMessage(r, body, retryAfter)
-		}
 		if message, ok := body["message"].(string); ok {
 			return message
+		}
+		if _, isNumber := body["status"].(json.Number); isNumber {
+			return cloudflareMessage(r, body, retryAfter)
 		}
 	}
 	switch {
@@ -205,7 +210,7 @@ func (e *requestErrors) responseError(r *reply, ex *exchange) (*requestIdentity,
 	}
 	typed := r.parsedBody()
 	retryAfter := e.retryAfter(r)
-	meta := metaOf(r, spec.idempotencyKey)
+	meta := metaOf(r, spec.idempotencyKey, ex.replayedFor(r))
 	c := classifyResponse(r.status, typed)
 	message := c.typedMessage
 	if !c.hasMessage {
@@ -218,7 +223,7 @@ func (e *requestErrors) responseError(r *reply, ex *exchange) (*requestIdentity,
 	}
 	message += trailingHint(c, r, typed.object, retryAfter) + known + requestSuffix(identity, e.now())
 	if state := ex.searchState(); state != nil {
-		state.rememberResponse(meta, identity)
+		state.rememberResponse(meta, identity, retryAfter)
 	}
 	f := fieldsOf(meta, retryAfter, identity.requestIDs)
 	apiErr := &APIError{
@@ -238,13 +243,13 @@ func (e *requestErrors) responseError(r *reply, ex *exchange) (*requestIdentity,
 		message:        message,
 	}
 	if !typed.hasKind {
-		apiErr.ContentType, _ = r.value("Content-Type")
+		apiErr.ContentType, _ = r.singleValue("Content-Type")
 		apiErr.BodyExcerpt = bodyExcerpt(r.body)
 	}
 	if r.status != http.StatusTooManyRequests {
 		switch typed.kind {
 		case "method_not_allowed":
-			apiErr.Allow, _ = r.value("Allow")
+			apiErr.Allow, _ = r.singleValue("Allow")
 		case "validation":
 			apiErr.FieldErrors = decodeFieldErrors(typed.object["errors"])
 		}
@@ -281,13 +286,13 @@ func (e *requestErrors) unexpected(r *reply, ex *exchange, resendKey string, ide
 	suffix := ex.knownSentence() + requestSuffix(identity, e.now())
 	var message string
 	if r.isRedirect() {
-		location, has := r.value("Location")
+		location, has := r.singleValue("Location")
 		message = redirectMessage(location, has, suffix)
 	} else {
 		message = decodeFailureMessage(r.status, resendKey, r.undecodedEncoding(), suffix)
 	}
 	retryAfter := e.retryAfter(r)
-	f := fieldsOf(metaOf(r, spec.idempotencyKey), retryAfter, identity.requestIDs)
+	f := fieldsOf(metaOf(r, spec.idempotencyKey, ex.replayedFor(r)), retryAfter, identity.requestIDs)
 	err := &UnexpectedResponseError{
 		StatusCode:     r.status,
 		BodyExcerpt:    bodyExcerpt(r.body),
@@ -303,9 +308,9 @@ func (e *requestErrors) unexpected(r *reply, ex *exchange, resendKey string, ide
 		SearchID:       ex.searchID(),
 		message:        message,
 	}
-	err.ContentType, _ = r.value("Content-Type")
+	err.ContentType, _ = r.singleValue("Content-Type")
 	if r.isRedirect() {
-		err.Location, _ = r.value("Location")
+		err.Location, _ = r.singleValue("Location")
 	}
 	return err
 }
@@ -324,31 +329,21 @@ func ctxErrOf(byCtx bool) error {
 // byCtx says the context's deadline passed, not the wait timeout.
 func (e *requestErrors) deadline(ex *exchange, r *reply, byCtx bool) error {
 	spec := ex.spec
-	state := ex.searchState()
 	meta, retryAfter := e.answer(ex, r, spec.idempotencyKey)
 	if known := ex.searchID(); known != "" {
-		var identity *requestIdentity
-		if state != nil {
-			identity = state.lastIdentity
-		}
-		// Before this request's first attempt the last response is the previous request's; after one, it is this
-		// request's last response, and a request that got none carries none.
-		if ex.attemptNumber > 0 {
-			identity = ex.identity()
-		} else if state != nil {
-			meta = state.lastMeta
-		}
-		var last *Search
-		if state != nil {
-			last = state.lastSearch
-		}
-		return e.waitTimeoutError(known, spec.idempotencyKey, last, identity, meta, retryAfter, ctxErrOf(byCtx))
+		return e.deadlineKnown(ex, known, meta, retryAfter, byCtx)
 	}
 	if pending := ex.ambiguousPost(); pending != nil {
 		return e.outcomeUnknown(ex, pending, r, e.lastAttemptError(ex), ctxErrOf(byCtx), nil)
 	}
 	if r != nil && r.status == http.StatusTooManyRequests {
-		return e.errorFor(r, ex)
+		err := e.errorFor(r, ex)
+		if byCtx {
+			if apiErr, ok := errors.AsType[*APIError](err); ok {
+				apiErr.cause = context.DeadlineExceeded
+			}
+		}
+		return err
 	}
 	cause := error(errWaitTimeout)
 	if byCtx {
@@ -374,6 +369,38 @@ func (e *requestErrors) deadline(ex *exchange, r *reply, byCtx bool) error {
 		cause:          cause,
 		message:        deadlineMessage(suffix),
 	}}
+}
+
+// deadlineKnown builds a deadline error once the search ID is known.
+func (e *requestErrors) deadlineKnown(
+	ex *exchange, known string, meta *ResponseMeta, retryAfter *time.Duration, byCtx bool,
+) error {
+	spec := ex.spec
+	state := ex.searchState()
+	var identity *requestIdentity
+	if state != nil {
+		identity = state.lastIdentity
+	}
+	notSent := false
+	// Before this request's first attempt the last response is the previous request's; after one, it is this
+	// request's last response, and a request that got none carries none.
+	if ex.attemptNumber > 0 {
+		identity = ex.identity()
+	} else if state != nil {
+		meta = state.lastMeta
+		retryAfter = state.lastRetryAfter
+		if identity == nil {
+			notSent = true
+			identity = &requestIdentity{method: http.MethodGet, path: searchPath(known)}
+		}
+	}
+	var last *Search
+	if state != nil {
+		last = state.lastSearch
+	}
+	return e.waitTimeoutError(
+		known, spec.idempotencyKey, last, identity, meta, retryAfter, ctxErrOf(byCtx), notSent,
+	)
 }
 
 // cancelled builds the error of a call that its context's cancellation ended:
@@ -440,8 +467,14 @@ func (e *requestErrors) outcomeUnknown(
 	state := pending.state
 	meta, retryAfter := e.answer(ex, r, pending.key)
 	f := fieldsOf(meta, retryAfter, identity.requestIDs)
+	last := r
+	if last == nil {
+		last = ex.lastReply
+	}
+	conflict := last != nil && last.status == http.StatusConflict &&
+		last.parsedBody().kind == "idempotency_key_in_progress"
 	message := outcomeUnknownMessage(
-		pending.key, state.firstSentAt, state.conflictBudgetExhausted, ex.attemptNumber,
+		pending.key, state.firstSentAt, conflict, ex.attemptNumber,
 		requestSuffix(identity, e.now()),
 	)
 	return &SearchOutcomeUnknownError{
@@ -469,11 +502,13 @@ func (e *requestErrors) outcomeUnknown(
 // when the wait timeout did.
 func (e *requestErrors) waitTimeoutError(
 	searchID, key string, last *Search, identity *requestIdentity, meta *ResponseMeta, retryAfter *time.Duration,
-	ctxErr error,
+	ctxErr error, notSent bool,
 ) *SearchWaitTimeoutError {
 	suffix := ""
 	var requestIDs []string
-	if identity != nil {
+	if notSent {
+		suffix = notSentSuffix(identity)
+	} else if identity != nil {
 		suffix = requestSuffix(identity, e.now())
 		requestIDs = identity.requestIDs
 	}
@@ -494,14 +529,16 @@ func (e *requestErrors) waitTimeoutError(
 
 // deletedError builds the error for a search that is deleted.
 func (e *requestErrors) deletedError(
-	searchID, key string, identity *requestIdentity, meta *ResponseMeta, whileWaiting bool,
+	searchID, key string, identity *requestIdentity, meta *ResponseMeta, retryAfter *time.Duration,
+	whileWaiting bool,
 ) *SearchDeletedError {
-	f := fieldsOf(meta, nil, identity.requestIDs)
+	f := fieldsOf(meta, retryAfter, identity.requestIDs)
 	return &SearchDeletedError{
 		SearchID:       searchID,
 		IdempotencyKey: key,
 		RequestID:      f.requestID,
 		RayID:          f.rayID,
+		RetryAfter:     f.retryAfter,
 		RateLimit:      f.rateLimit,
 		Credits:        f.credits,
 		message:        deletedMessage(searchID, whileWaiting, requestSuffix(identity, e.now())),

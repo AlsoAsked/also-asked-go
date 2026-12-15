@@ -117,7 +117,14 @@ func (r *runner) checkDistinctKeys() []string {
 		return nil
 	}
 	seen := map[string]bool{}
-	for _, key := range r.transport.keysOf(distinct) {
+	keys := r.transport.keysOf(distinct)
+	if len(keys) != len(distinct) {
+		return []string{fmt.Sprintf(
+			"distinctIdempotencyKeys: %d exchanges named, %d keyed requests found",
+			len(distinct), len(keys),
+		)}
+	}
+	for _, key := range keys {
 		if seen[key] {
 			return []string{"distinctIdempotencyKeys: Idempotency-Key values of " + strings.Join(distinct, ", ") + " must all differ"}
 		}

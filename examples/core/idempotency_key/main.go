@@ -1,3 +1,4 @@
+// Command idempotency_key creates the idempotency key before the call and keeps it with the job.
 package main
 
 import (

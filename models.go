@@ -323,7 +323,8 @@ type ResponseMeta struct {
 	// Replayed is true when POST /search returned the search an earlier request
 	// with the same key created, without charging again: the
 	// Idempotent-Replayed header, trimmed, is true in any case. It is false for
-	// any other value and on calls that sent no POST.
+	// any other value and on calls that sent no POST; PerformSearch's polls carry
+	// the POST's value.
 	Replayed bool `json:"replayed,omitzero"`
 }
 

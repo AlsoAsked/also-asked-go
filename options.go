@@ -55,9 +55,10 @@ func WithRequestTimeout(timeout time.Duration) ClientOption {
 }
 
 // WithMaxRetries sets how many times a request is retried after no response, a
-// 5xx or a 429; 0 turns retries off, and a negative value is a
-// [*ConfigurationError] from [NewClient]. idempotency_key_in_progress 409
-// retries don't count. Default: 2.
+// 5xx status other than 525 and 526, or a non-poll 429; 0 turns those retries
+// off, and a negative value is a [*ConfigurationError] from [NewClient].
+// idempotency_key_in_progress 409 retries and poll 429 retries don't count.
+// Default: 2.
 func WithMaxRetries(maxRetries int) ClientOption {
 	return ClientOption{apply: func(s *settings) {
 		s.maxRetries, s.maxRetriesSet = maxRetries, true
@@ -66,11 +67,13 @@ func WithMaxRetries(maxRetries int) ClientOption {
 
 // WithMaxRetryWait sets the longest 429 Retry-After the SDK sleeps before a
 // retry; beyond it the call returns the [ErrRateLimit] error at once. 0 is
-// valid, for serverless handlers; a negative value is a [*ConfigurationError]
-// from [NewClient]. Polls inside PerformSearch and WaitForSearch
+// valid, for serverless handlers; a 429 without a usable Retry-After still
+// retries with backoff. A negative value is a [*ConfigurationError] from
+// [NewClient]. Polls inside PerformSearch and WaitForSearch
 // wait out a Retry-After up to the wait timeout instead. Default: 60 seconds.
-// Under the defaults a call blocks for at most about 2.5 minutes to its last
-// response headers (4.2 minutes for a one-term PerformSearch's POST).
+// Under the defaults a GET or DELETE request blocks for at most about 2.5
+// minutes to its last response headers, StartSearch about 2.8 minutes, and
+// PerformSearch is also bounded by its wait timeout.
 func WithMaxRetryWait(wait time.Duration) ClientOption {
 	return ClientOption{apply: func(s *settings) {
 		s.maxRetryWait, s.maxRetryWaitSet = wait, true
@@ -161,7 +164,8 @@ type webhookSettings struct {
 // WithMaxBodyBytes sets the body cap of [VerifyWebhookRequest]: past it the
 // read stops and the call returns a [*WebhookBodyTooLargeError].
 // [VerifyWebhook] has no cap, because the caller already holds the body.
-// Default: 1 GiB (1073741824 bytes).
+// [VerifyWebhookRequest] rejects a negative value with an
+// [*InvalidArgumentError]. Default: 1 GiB (1073741824 bytes).
 func WithMaxBodyBytes(maxBodyBytes int64) WebhookOption {
 	return WebhookOption{apply: func(s *webhookSettings) {
 		s.maxBodyBytes, s.maxBodyBytesSet = maxBodyBytes, true

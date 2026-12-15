@@ -31,13 +31,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if _, err := impatient.GetAccount(context.Background()); err != nil {
-		if timeout, ok := errors.AsType[*alsoasked.APITimeoutError](err); ok {
+	if _, callErr := impatient.GetAccount(context.Background()); callErr != nil {
+		if timeout, ok := errors.AsType[*alsoasked.APITimeoutError](callErr); ok {
 			fmt.Println("Timed out; attempts:", timeout.Attempts)
 		}
 	}
-	if _, err := impatient.PerformSearch(context.Background(), terms, options); err != nil {
-		if unknown, ok := errors.AsType[*alsoasked.SearchOutcomeUnknownError](err); ok {
+	if _, callErr := impatient.PerformSearch(context.Background(), terms, options); callErr != nil {
+		if unknown, ok := errors.AsType[*alsoasked.SearchOutcomeUnknownError](callErr); ok {
 			fmt.Println("Outcome unknown; the error carries the key:", unknown.IdempotencyKey == options.IdempotencyKey)
 		}
 	}

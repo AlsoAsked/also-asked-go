@@ -248,7 +248,14 @@ func loadSkips() (map[string]string, error) {
 	skips := map[string]string{}
 	for _, item := range asList(raw) {
 		object := asObject(item)
-		skips[asString(object["id"])] = asString(object["reason"])
+		id, reason := asString(object["id"]), asString(object["reason"])
+		if id == "" || reason == "" {
+			return nil, fmt.Errorf("conformance-skips.json has an entry without an id or reason: %+v", object)
+		}
+		if _, duplicate := skips[id]; duplicate {
+			return nil, fmt.Errorf("conformance-skips.json lists %s more than once", id)
+		}
+		skips[id] = reason
 	}
 	return skips, nil
 }

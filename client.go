@@ -13,7 +13,8 @@ import (
 // Client is an AlsoAsked API client. Create one with [NewClient] or
 // [NewClientFromEnv] and share it: it is immutable and safe for concurrent use.
 //
-// Every method takes a [context.Context] first. Cancelling it, or its deadline
+// Every API call takes a [context.Context] first. Cancelling it, or its
+// deadline
 // passing, ends the call and its sleeps and polls; it neither stops nor refunds
 // a search the server already has, and a generated idempotency key is lost
 // unless you read it from the error or passed your own.
@@ -30,8 +31,9 @@ type Client struct {
 }
 
 // NewClient returns a client for apiKey. The key's prefix picks the API:
-// aa-live- the live API, aa-sandbox- the sandbox. [WithBaseURL] turns that
-// inference and the prefix check off.
+// aa-live- the live API, aa-sandbox- the sandbox. [WithBaseURL] turns base-URL
+// inference and the prefix check off; the environment is still inferred from a
+// recognised prefix and checked against [WithEnvironment].
 //
 // It returns a [*ConfigurationError] for an empty key, a key with whitespace,
 // control characters or any character outside printable ASCII, an unknown
@@ -45,6 +47,11 @@ func NewClient(apiKey string, opts ...ClientOption) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	return clientFromConfig(cfg), nil
+}
+
+// clientFromConfig builds the client around validated configuration.
+func clientFromConfig(cfg *config) *Client {
 	client, owns := newHTTPClient(cfg.httpClient)
 	errs := &requestErrors{now: cfg.seams.now}
 	return &Client{
@@ -53,13 +60,14 @@ func NewClient(apiKey string, opts ...ClientOption) (*Client, error) {
 		ownsHTTP: owns,
 		errs:     errs,
 		loop:     &retryLoop{transport: &transport{cfg: cfg, client: client}, errs: errs, seams: &cfg.seams},
-	}, nil
+	}
 }
 
 // NewClientFromEnv returns a client for the key in ALSOASKED_API_KEY. A
 // non-empty ALSOASKED_BASE_URL acts as [WithBaseURL], untrimmed, and a
 // WithBaseURL in opts wins over it, so ALSOASKED_BASE_URL is then not read.
-// Errors are those of [NewClient]. The key is never read from the environment
+// Errors are those of [NewClient], or a [*ConfigurationError] when
+// ALSOASKED_API_KEY is unset. The key is never read from the environment
 // anywhere else.
 func NewClientFromEnv(opts ...ClientOption) (*Client, error) {
 	apiKey := environmentValue(apiKeyVariable)
@@ -75,10 +83,14 @@ func NewClientFromEnv(opts ...ClientOption) (*Client, error) {
 	}
 	if !given.baseURLSet {
 		if baseURL := environmentValue(baseURLVariable); baseURL != "" {
-			opts = append([]ClientOption{WithBaseURL(baseURL)}, opts...)
+			WithBaseURL(baseURL).apply(&given)
 		}
 	}
-	return NewClient(apiKey, opts...)
+	cfg, err := newConfigFromSettings(apiKey, &given)
+	if err != nil {
+		return nil, err
+	}
+	return clientFromConfig(cfg), nil
 }
 
 // newHTTPClient returns the client the SDK sends with: a shallow copy of the
@@ -485,13 +497,17 @@ func (*Client) asyncDecider(waitBound, ctxBound *bound) func(time.Duration) bool
 }
 
 // WaitForSearch polls an existing search until it is complete (GET
-// /search/{id}): 5, 15, 35 and 75 seconds after the call starts, then every 60
-// seconds, up to [WithWaitTimeout] (20 minutes by default) or ctx's deadline. A
-// deleted search is a [*SearchDeletedError], a missing one an [*APIError]
-// matching [ErrNotFound], and a wait that runs out a [*SearchWaitTimeoutError]
-// with the last search seen. The first GET is always sent and read, even with a
-// [WithWaitTimeout] of 0. It is the call to make after a [Client.PerformSearch]
-// error that carries a SearchID: the search exists, so don't perform it again.
+// /search/{id}): the first GET at once, then gaps of 5, 10, 20 and 40 seconds
+// after the previous response arrives, then every 60 seconds, up to
+// [WithWaitTimeout] (20 minutes by default) or ctx's deadline. A deleted search
+// is a [*SearchDeletedError], a missing one an [*APIError] matching
+// [ErrNotFound], and a wait that runs out a [*SearchWaitTimeoutError] with the
+// last search seen.
+// The first GET is read even with a [WithWaitTimeout] of 0, unless ctx has
+// already ended; then no request is sent. It is the call to make after a
+// [Client.PerformSearch] error that carries a SearchID: the search exists, so
+// don't perform it again, except a typed not_found, which means the search is
+// gone.
 func (c *Client) WaitForSearch(ctx context.Context, searchID string, opts ...WaitOption) (*Search, error) {
 	if err := c.ensureOpen(); err != nil {
 		return nil, err
@@ -511,7 +527,8 @@ func (c *Client) WaitForSearch(ctx context.Context, searchID string, opts ...Wai
 // NewIdempotencyKey returns a new random idempotency key (a UUID v4 from the
 // operating system's random source). Create it before the call and store it, so
 // your own retry, a queue redelivery or a cron re-run can pass it again in
-// SearchOptions.IdempotencyKey.
+// SearchOptions.IdempotencyKey. It sends no request and works after
+// [Client.Close].
 func (c *Client) NewIdempotencyKey() string {
 	return c.cfg.seams.newKey()
 }

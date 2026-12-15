@@ -15,7 +15,9 @@ their build and run failures without failing, and CI runs `mise run examples:adv
 `mise run examples:run -- -write` records the output as the expected files. `mise run snippets` copies each region
 into the README.
 
-To run one by hand, set `ALSOASKED_API_KEY` to a sandbox key and run `go run ./core/<name>` from this directory.
+To run one by hand, set the environment variables its row names (usually `ALSOASKED_API_KEY` to a sandbox key;
+`verify_webhook` also needs `ALSOASKED_WEBHOOK_SIGNING_KEY`; the signing and testing examples need no key) and run
+`go run ./<group>/<name>` from this directory.
 
 ## Operations and helpers
 
@@ -53,7 +55,7 @@ To run one by hand, set `ALSOASKED_API_KEY` to a sandbox key and run `go run ./c
 | Example | Shows | Run |
 |---|---|---|
 | [jobs/goroutines](jobs/goroutines/main.go) | A pool of goroutines reading jobs that carry their idempotency key: a buffered channel, `sync.WaitGroup.Go` and `signal.NotifyContext` | `go run ./jobs/goroutines` |
-| [serverless/lambda](serverless/lambda/main.go) | A Lambda-style handler: `StartSearch` with a deadline and `WithMaxRetryWait(0)`, and a webhook for the result | `go run ./serverless/lambda` |
+| [serverless/lambda](serverless/lambda/main.go) | A Lambda-style handler: `StartSearch` with a deadline and `WithMaxRetryWait(0)` | `go run ./serverless/lambda` |
 | [core/bulk_search](core/bulk_search/main.go) | About 1,000 terms in batches, paced by `Meta.RateLimit`, with `NotifyWebhooks: new(false)` and `WaitForSearch` | `go run ./core/bulk_search` |
 | [core/testing](core/testing/main.go) | Your own code tested with an injected `http.RoundTripper` and signed webhooks | `go run ./core/testing` |
 

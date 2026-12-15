@@ -55,14 +55,14 @@ type searchState struct {
 	// performing is whether PerformSearch owns the call: a poll error it
 	// raises carries the search ID, so it is never retryable and says the
 	// search was created. WaitForSearch's isn't.
-	performing              bool
-	searchID                string
-	ambiguous               bool
-	conflictBudgetExhausted bool
-	replayed                bool
-	lastSearch              *Search
-	lastMeta                *ResponseMeta
-	lastIdentity            *requestIdentity
+	performing     bool
+	searchID       string
+	ambiguous      bool
+	replayed       bool
+	lastSearch     *Search
+	lastMeta       *ResponseMeta
+	lastRetryAfter *time.Duration
+	lastIdentity   *requestIdentity
 }
 
 // startState is the state of a call that POSTs a search.
@@ -81,23 +81,28 @@ func (s *searchState) remember(identity *requestIdentity) {
 }
 
 // rememberResponse records the metadata and identity of the last response.
-func (s *searchState) rememberResponse(meta *ResponseMeta, identity *requestIdentity) {
+func (s *searchState) rememberResponse(
+	meta *ResponseMeta, identity *requestIdentity, retryAfter *time.Duration,
+) {
 	s.lastMeta = meta
+	s.lastRetryAfter = retryAfter
 	s.lastIdentity = identity
 }
 
 // started records the search a POST created or replayed.
-func (s *searchState) started(search *Search, meta *ResponseMeta) {
+func (s *searchState) started(search *Search, meta *ResponseMeta, retryAfter *time.Duration) {
 	s.searchID = search.ID
 	s.lastSearch = search
 	s.lastMeta = meta
+	s.lastRetryAfter = retryAfter
 	s.replayed = meta.Replayed
 }
 
 // polled records the search a poll read.
-func (s *searchState) polled(search *Search, meta *ResponseMeta) {
+func (s *searchState) polled(search *Search, meta *ResponseMeta, retryAfter *time.Duration) {
 	s.lastSearch = search
 	s.lastMeta = meta
+	s.lastRetryAfter = retryAfter
 }
 
 // searchCall is what only a search's POST or poll needs on top of a plain
@@ -246,6 +251,22 @@ func (e *exchange) identity() *requestIdentity {
 		lastResponseAt: e.lastResponseAt,
 		lastAttemptAt:  e.lastAttemptAt,
 	}
+}
+
+// replayedFor reports whether r is a search POST replay. Only the POST
+// /search response reads Idempotent-Replayed; a poll carries the POST's value,
+// and every other call reports false.
+func (e *exchange) replayedFor(r *reply) bool {
+	if e.spec.search == nil {
+		return false
+	}
+	if e.isPost() {
+		return r != nil && isReplayed(r)
+	}
+	if e.spec.search.poll {
+		return e.spec.search.state.replayed
+	}
+	return false
 }
 
 // record records a response: its request and Ray IDs, and the response itself

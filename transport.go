@@ -48,6 +48,9 @@ type sent struct {
 	reply *reply
 	// err is why a none or partial attempt failed.
 	err error
+	// local is whether the request failed before anything was sent: the body
+	// couldn't be built or the request couldn't be constructed.
+	local bool
 	// timedOut is whether one of the SDK's own time limits (the time to headers
 	// or the body inactivity limit) or the context's deadline ended the attempt.
 	timedOut bool
@@ -68,7 +71,7 @@ func (t *transport) attempt(ctx context.Context, ex *exchange) *sent {
 	body, timeout, err := t.prepare(ex)
 	facts := sent{sentAt: t.cfg.seams.now(), timeout: timeout}
 	if err != nil {
-		facts.kind, facts.err = sentNone, err
+		facts.kind, facts.err, facts.local = sentNone, err, true
 		return &facts
 	}
 	if t.cfg.seams.onAttempt != nil {
@@ -76,8 +79,13 @@ func (t *transport) attempt(ctx context.Context, ex *exchange) *sent {
 	}
 	attemptCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	req, err := t.newRequest(attemptCtx, ex, body)
+	if err != nil {
+		facts.kind, facts.err, facts.local = sentNone, err, true
+		return &facts
+	}
 	headerTimer := time.AfterFunc(timeout, func() { cancel(errHeadersTimeout) })
-	resp, err := t.send(attemptCtx, ex, body)
+	resp, err := t.client.Do(req)
 	headerTimer.Stop()
 	if err != nil {
 		return t.failed(attemptCtx, ex, err, nil, facts)
@@ -118,8 +126,8 @@ func (*transport) prepare(ex *exchange) (body []byte, timeout time.Duration, err
 	return body, timeout, err
 }
 
-// send writes the request and waits for the response headers.
-func (t *transport) send(ctx context.Context, ex *exchange, body []byte) (*http.Response, error) {
+// newRequest builds the request an attempt sends.
+func (t *transport) newRequest(ctx context.Context, ex *exchange, body []byte) (*http.Request, error) {
 	spec := ex.spec
 	var reader io.Reader
 	if body != nil {
@@ -138,7 +146,7 @@ func (t *transport) send(ctx context.Context, ex *exchange, body []byte) (*http.
 	if ex.isPost() && spec.idempotencyKey != "" {
 		req.Header.Set("Idempotency-Key", spec.idempotencyKey)
 	}
-	return t.client.Do(req) //nolint:wrapcheck // The retry loop reports it as the attempt's failure.
+	return req, nil
 }
 
 // readBody reads the whole body, each read under the body inactivity limit,
@@ -162,16 +170,18 @@ func (t *transport) readBody(
 	for {
 		n, err := body.Read(buf[len(buf):cap(buf)])
 		buf = buf[:len(buf)+n]
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, context.Cause(ctx)
+		}
 		if errors.Is(err, io.EOF) {
 			return buf, nil
 		}
 		if err != nil {
 			return nil, err //nolint:wrapcheck // The retry loop reports it as the attempt's failure.
 		}
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, context.Cause(ctx)
+		if n > 0 {
+			timer.Reset(limit())
 		}
-		timer.Reset(limit())
 		if len(buf) == cap(buf) {
 			buf = append(buf, 0)[:len(buf)]
 		}

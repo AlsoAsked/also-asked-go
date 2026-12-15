@@ -1,5 +1,5 @@
-// Package alsoaskedtest helps test code that handles AlsoAsked webhook events.
-// Import it only from tests.
+// Package alsoaskedtest helps test code, and the shipped examples, handle
+// AlsoAsked webhook events. Import it from tests and test helpers.
 package alsoaskedtest
 
 import (

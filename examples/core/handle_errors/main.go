@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -45,9 +46,14 @@ func describe(err error) (advice, requestID, rayID string, retryable bool) {
 	}
 	// The classic errors.As; errors.AsType (Go 1.26) does the same with no variable.
 	var apiErr *alsoasked.APIError
+	//nolint:modernize // This branch shows the classic errors.As beside errors.AsType.
 	if errors.As(err, &apiErr) {
 		// A poll's error from PerformSearch still matches ErrServer or another sentinel, but the search exists.
 		if apiErr.SearchID != "" {
+			if errors.Is(err, alsoasked.ErrNotFound) {
+				return "the search " + apiErr.SearchID +
+					" is gone from the search history; perform a new search with a new IdempotencyKey", apiErr.RequestID, apiErr.RayID, apiErr.Retryable
+			}
 			return searchCreated(apiErr.SearchID), apiErr.RequestID, apiErr.RayID, apiErr.Retryable
 		}
 		return responseAdvice(err, apiErr), apiErr.RequestID, apiErr.RayID, apiErr.Retryable
@@ -72,6 +78,9 @@ func describe(err error) (advice, requestID, rayID string, retryable bool) {
 		return "check the network, then try again", e.RequestID, e.RayID, e.Retryable
 	}
 	if e, ok := errors.AsType[*alsoasked.UnexpectedResponseError](err); ok {
+		if e.SearchID != "" {
+			return searchCreated(e.SearchID), e.RequestID, e.RayID, e.Retryable
+		}
 		return "give support the request ID", e.RequestID, e.RayID, e.Retryable
 	}
 	if e, ok := errors.AsType[*alsoasked.ConfigurationError](err); ok {
@@ -92,8 +101,8 @@ func describe(err error) (advice, requestID, rayID string, retryable bool) {
 	return "an error this version of the example doesn't know", "", "", false
 }
 
-// searchCreated is the advice for an error of PerformSearch that carries a SearchID, whatever its type: the search
-// exists and was charged, so performing it again would charge a second one.
+// searchCreated is the advice for an error of PerformSearch that carries a SearchID, except a typed not_found: the
+// search exists and was charged, so performing it again would charge a second one.
 func searchCreated(searchID string) string {
 	return "search " + searchID + " was created: call WaitForSearch with it, and don't perform the search again"
 }
@@ -133,7 +142,7 @@ func responseAdvice(err error, apiErr *alsoasked.APIError) string {
 	case errors.Is(err, alsoasked.ErrServer):
 		return "try again; no search was charged"
 	default:
-		return "HTTP " + fmt.Sprint(apiErr.StatusCode) + ": try again later, and give support the request ID"
+		return "HTTP " + strconv.Itoa(apiErr.StatusCode) + ": try again later, and give support the request ID"
 	}
 }
 

@@ -181,13 +181,16 @@ func (c *Client) startedSearch(out *outcome, state *searchState, wait bool) (*Se
 	if err != nil {
 		return nil, false, err
 	}
+	retryAfter := c.errs.retryAfter(out.reply)
 	if search.IsDeleted() {
 		if !wait {
 			return search, true, nil
 		}
-		return nil, false, c.errs.deletedError(search.ID, state.idempotencyKey, out.exchange.identity(), out.meta, false)
+		return nil, false, c.errs.deletedError(
+			search.ID, state.idempotencyKey, out.exchange.identity(), out.meta, retryAfter, false,
+		)
 	}
-	state.started(search, out.meta)
+	state.started(search, out.meta, retryAfter)
 	return search, !wait || search.IsComplete(), nil
 }
 
@@ -198,17 +201,15 @@ func (c *Client) polledSearch(out *outcome, state *searchState) (*Search, error)
 	if err != nil {
 		return nil, err
 	}
-	state.polled(search, out.meta)
+	retryAfter := c.errs.retryAfter(out.reply)
+	state.polled(search, out.meta, retryAfter)
 	if search.IsDeleted() {
-		return nil, c.errs.deletedError(search.ID, state.idempotencyKey, out.exchange.identity(), out.meta, true)
+		return nil, c.errs.deletedError(
+			search.ID, state.idempotencyKey, out.exchange.identity(), out.meta, retryAfter, true,
+		)
 	}
 	if !search.IsComplete() {
 		return nil, nil //nolint:nilnil // nil means the search is still running.
-	}
-	if state.replayed && !search.Meta.Replayed {
-		meta := *search.Meta
-		meta.Replayed = true
-		search.Meta = &meta
 	}
 	return search, nil
 }
@@ -217,7 +218,8 @@ func (c *Client) polledSearch(out *outcome, state *searchState) (*Search, error)
 // the caller's context ended it, not the wait timeout.
 func (c *Client) waitTimedOut(state *searchState, searchID string, byCtx bool) error {
 	return c.errs.waitTimeoutError(
-		searchID, state.idempotencyKey, state.lastSearch, state.lastIdentity, state.lastMeta, nil, ctxErrOf(byCtx),
+		searchID, state.idempotencyKey, state.lastSearch, state.lastIdentity, state.lastMeta,
+		state.lastRetryAfter, ctxErrOf(byCtx), false,
 	)
 }
 

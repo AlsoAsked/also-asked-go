@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -38,19 +39,23 @@ func Run(t *testing.T, newHandler Constructor) {
 	if bytes.Equal(sandbox, body) {
 		t.Fatal("the sample body has no live environment to replace")
 	}
+	v1 := []byte(`{"id":"` + event.Search.ID + `","status":"success","queries":[]}`)
 
 	tests := []struct {
-		name   string
-		sent   []byte
-		signed []byte
-		age    time.Duration
-		status int
-		queued bool
+		name        string
+		sent        []byte
+		signed      []byte
+		age         time.Duration
+		startedHere bool
+		status      int
+		queued      bool
 	}{
 		{name: "valid", sent: body, signed: body, status: http.StatusOK, queued: true},
 		{name: "tampered", sent: append(bytes.Clone(body), ' '), signed: body, status: http.StatusUnauthorized},
 		{name: "stale", sent: body, signed: body, age: 10 * time.Minute, status: http.StatusUnauthorized},
 		{name: "other environment", sent: sandbox, signed: sandbox, status: http.StatusOK},
+		{name: "v1 body not started here", sent: v1, signed: v1, status: http.StatusOK},
+		{name: "v1 body started here", sent: v1, signed: v1, startedHere: true, status: http.StatusOK, queued: true},
 		{name: "empty", sent: nil, signed: nil, status: http.StatusOK},
 		{name: "not an event", sent: []byte("not json"), signed: []byte("not json"), status: http.StatusOK},
 	}
@@ -61,10 +66,12 @@ func Run(t *testing.T, newHandler Constructor) {
 				t.Fatal(err)
 			}
 			jobs := make(chan string, 10)
-			handler := newHandler(client, func(string) bool { return false }, jobs)
+			handler := newHandler(client, func(string) bool { return test.startedHere }, jobs)
 
 			headers := alsoaskedtest.SignWebhookForTesting(test.signed, SigningKey, time.Now().Add(-test.age))
-			request := httptest.NewRequest(http.MethodPost, Path, bytes.NewReader(test.sent))
+			request := httptest.NewRequestWithContext(
+				t.Context(), http.MethodPost, Path, bytes.NewReader(test.sent),
+			)
 			request.Header = headers
 			recorder := httptest.NewRecorder()
 			handler.ServeHTTP(recorder, request)
@@ -74,8 +81,9 @@ func Run(t *testing.T, newHandler Constructor) {
 			}
 			select {
 			case id := <-jobs:
-				if !test.queued || id != event.Search.ID {
-					t.Errorf("queued %q, want %v %q", id, test.queued, event.Search.ID)
+				wantID := event.Search.ID
+				if !test.queued || id != wantID {
+					t.Errorf("queued %q, want %v %q", id, test.queued, wantID)
 				}
 			default:
 				if test.queued {
@@ -93,7 +101,9 @@ func Run(t *testing.T, newHandler Constructor) {
 		jobs := make(chan string, 10)
 		handler := newHandler(client, func(string) bool { return false }, jobs)
 
-		request := httptest.NewRequest(http.MethodPost, Path, io.NopCloser(iotest.ErrReader(errors.New("connection reset"))))
+		request := httptest.NewRequestWithContext(
+			t.Context(), http.MethodPost, Path, io.NopCloser(iotest.ErrReader(errors.New("connection reset"))),
+		)
 		request.Header = alsoaskedtest.SignWebhookForTesting(body, SigningKey, time.Now())
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, request)
@@ -101,6 +111,51 @@ func Run(t *testing.T, newHandler Constructor) {
 		// Any error that is not one of the three webhook errors is the body's read error: 500.
 		if recorder.Code != http.StatusInternalServerError {
 			t.Errorf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
+		}
+		if len(jobs) != 0 {
+			t.Errorf("queued %d searches, want none", len(jobs))
+		}
+	})
+
+	t.Run("full queue", func(t *testing.T) {
+		client, err := alsoasked.NewClient("aa-live-00000000000000000000000000000000")
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobs := make(chan string, 1)
+		jobs <- "already queued"
+		handler := newHandler(client, func(string) bool { return false }, jobs)
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, Path, bytes.NewReader(body))
+		request.Header = alsoaskedtest.SignWebhookForTesting(body, SigningKey, time.Now())
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusServiceUnavailable {
+			t.Errorf("status = %d, want %d", recorder.Code, http.StatusServiceUnavailable)
+		}
+		if got := <-jobs; got != "already queued" {
+			t.Errorf("first queued id = %q", got)
+		}
+		if len(jobs) != 0 {
+			t.Errorf("queued %d searches on a full queue", len(jobs))
+		}
+	})
+
+	t.Run("body over the cap", func(t *testing.T) {
+		client, err := alsoasked.NewClient("aa-live-00000000000000000000000000000000")
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobs := make(chan string, 10)
+		handler := newHandler(client, func(string) bool { return false }, jobs)
+		request := httptest.NewRequestWithContext(
+			t.Context(), http.MethodPost, Path, strings.NewReader(""),
+		)
+		request.ContentLength = 1<<30 + 1
+		request.Header = alsoaskedtest.SignWebhookForTesting(body, SigningKey, time.Now())
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("status = %d, want %d", recorder.Code, http.StatusRequestEntityTooLarge)
 		}
 		if len(jobs) != 0 {
 			t.Errorf("queued %d searches, want none", len(jobs))

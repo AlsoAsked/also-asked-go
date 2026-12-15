@@ -57,6 +57,11 @@ func newConfig(apiKey string, opts []ClientOption) (*config, error) {
 			opt.apply(&s)
 		}
 	}
+	return newConfigFromSettings(apiKey, &s)
+}
+
+// newConfigFromSettings validates settings whose options have been applied.
+func newConfigFromSettings(apiKey string, s *settings) (*config, error) {
 	if err := validateAPIKey(apiKey); err != nil {
 		return nil, err
 	}
@@ -251,10 +256,10 @@ func validateBaseURL(baseURL string) (string, error) {
 	if baseURL == "" {
 		return "", configurationError("The base URL is empty. Include the API version, for example " + liveBaseURL + ".")
 	}
-	if hasEdgeSpace(baseURL) {
+	candidate := strings.TrimSuffix(baseURL, "/")
+	if hasEdgeSpace(baseURL) || hasEdgeSpace(candidate) {
 		return "", configurationError("The base URL has leading or trailing whitespace, which the SDK never trims.")
 	}
-	candidate := strings.TrimSuffix(baseURL, "/")
 	// The parser's own error text would repeat the URL, which may hold userinfo, so none of it is used.
 	parts, ok := splitBaseURL(candidate)
 	if _, err := url.Parse(candidate); !ok || err != nil {

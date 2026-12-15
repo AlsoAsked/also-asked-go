@@ -35,7 +35,8 @@ func main() {
 		}
 		_, unknown := errors.AsType[*alsoasked.SearchOutcomeUnknownError](err)
 		apiErr, isAPIError := errors.AsType[*alsoasked.APIError](err)
-		if attempt == 3 || !(unknown || (isAPIError && apiErr.Retryable)) {
+		retryable := isAPIError && apiErr.Retryable
+		if attempt == 3 || (!unknown && !retryable) {
 			log.Fatal(err)
 		}
 		if unknown {

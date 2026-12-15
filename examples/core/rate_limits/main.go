@@ -14,8 +14,9 @@ import (
 )
 
 func main() {
-	// WithMaxRetryWait is the longest Retry-After the client sleeps through (60 seconds by default); a longer one,
-	// or 0, returns the rate limit error at once.
+	// WithMaxRetryWait is the longest Retry-After the client sleeps through (60 seconds by default); a longer usable
+	// one, or any usable one with 0, returns the rate limit error at once. A 429 with no usable Retry-After still
+	// retries with backoff.
 	client, err := alsoasked.NewClientFromEnv(alsoasked.WithMaxRetryWait(60 * time.Second))
 	if err != nil {
 		log.Fatal(err)

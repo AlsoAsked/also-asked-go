@@ -31,8 +31,10 @@ type response struct {
 func main() {
 	// Create the client once per execution environment, outside the handler.
 	client, err := alsoasked.NewClientFromEnv(
-		// Serverless: a handler must not sleep through a rate limit, so 0 returns it at once and the handler answers
-		// 429. Elsewhere, leave WithMaxRetryWait at its default of 60 seconds.
+		// Serverless: a handler must not sleep through a rate limit, so a usable Retry-After longer than 0 returns the
+		// rate limit error at once and the handler answers 429. A 429 with no usable Retry-After still retries with
+		// backoff, so pair this with WithMaxRetries(0) when the handler must never retry. Elsewhere, leave
+		// WithMaxRetryWait at its default of 60 seconds.
 		alsoasked.WithMaxRetryWait(0),
 	)
 	if err != nil {

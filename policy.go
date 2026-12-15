@@ -9,7 +9,7 @@ import (
 // are Cloudflare's failed TLS handshake and invalid certificate toward the
 // origin: a retry meets the same fault, so they are raised at once.
 func isRetryableServerStatus(status int) bool {
-	return status >= 500 && status != 525 && status != 526
+	return status >= 500 && status < 600 && status != 525 && status != 526
 }
 
 type actionKind int

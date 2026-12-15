@@ -73,6 +73,10 @@ func (l *retryLoop) request(ctx context.Context, spec *requestSpec) (*outcome, e
 		}
 		ex.attemptNumber++
 		s := l.transport.attempt(ctx, ex)
+		if s.local {
+			ex.attemptNumber--
+			return nil, s.err //nolint:wrapcheck // A local build failure has no API error class.
+		}
 		ex.lastAttemptAt = s.sentAt
 		ex.lastSent = s
 		done, err := l.step(ctx, ex, s)
@@ -125,7 +129,7 @@ func (l *retryLoop) handleResponse(ctx context.Context, ex *exchange, s *sent) (
 }
 
 func (*retryLoop) done(ex *exchange, r *reply) *outcome {
-	return &outcome{reply: r, meta: metaOf(r, ex.spec.idempotencyKey), exchange: ex}
+	return &outcome{reply: r, meta: metaOf(r, ex.spec.idempotencyKey, ex.replayedFor(r)), exchange: ex}
 }
 
 func (l *retryLoop) classify(ex *exchange, r *reply) action {
@@ -207,10 +211,15 @@ func (l *retryLoop) retry(ctx context.Context, ex *exchange, act action, r *repl
 		return err
 	}
 	if cut {
-		if act.conflict && spec.search != nil {
-			spec.search.state.conflictBudgetExhausted = true
-		}
 		return l.errs.deadline(ex, r, l.ctxEnd(ctx) == endDeadline)
+	}
+	if act.conflict && spec.search != nil {
+		if err := l.endError(ctx, ex, r, true); err != nil {
+			return err
+		}
+		if spec.search.conflictBound.expired() {
+			return l.errs.deadline(ex, r, l.ctxEnd(ctx) == endDeadline)
+		}
 	}
 	return nil
 }

@@ -1,3 +1,4 @@
+// Command start_and_wait starts a search and waits for its results.
 package main
 
 import (

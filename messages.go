@@ -51,9 +51,6 @@ func searchKnownSentence(searchID string) string {
 // bodyExcerpt returns the first code points of a body, decoded as UTF-8 with
 // replacement.
 func bodyExcerpt(body []byte) string {
-	if len(body) >= 3 && body[0] == 0xEF && body[1] == 0xBB && body[2] == 0xBF {
-		body = body[3:]
-	}
 	var out strings.Builder
 	for count := 0; count < bodyExcerptLimit && len(body) > 0; count++ {
 		r, size := utf8.DecodeRune(body)

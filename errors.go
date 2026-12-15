@@ -10,7 +10,8 @@ import (
 
 // The sentinels match an [*APIError] by its error type with [errors.Is]. Match
 // the error with [errors.As] or [errors.AsType] on *APIError to read its
-// fields.
+// fields. Matching is by the body's type whatever the HTTP status, except any
+// 429, which matches only [ErrRateLimit].
 var (
 	// ErrAuthentication matches a missing_api_key or api_access_disabled 401 and an
 	// invalid_api_key 403: check the API key, and that API access is on for the
@@ -126,16 +127,27 @@ type APIError struct {
 	// [Client.PerformSearch] whose SearchID is set, whatever its type: the search
 	// was created and charged, and performing it again creates a second one, so
 	// call [Client.WaitForSearch] with SearchID instead (IdempotencyKey is the
-	// key the search was sent with). The errors of [Client.WaitForSearch] keep
-	// the value of their type, because waiting again is safe.
+	// key the search was sent with); a typed not_found is the exception, because
+	// the search is gone and waiting again would 404. The errors of
+	// [Client.WaitForSearch] keep the value of their type, because waiting again
+	// is safe.
 	Retryable bool
 
+	// cause is the context deadline that ended a 429 sleep, when the call ended by its
+	// context's deadline.
+	cause   error
 	message string
 }
 
 // Error returns the message: what happened, the request IDs, and what to do.
 func (e *APIError) Error() string {
 	return e.message
+}
+
+// Unwrap returns [context.DeadlineExceeded] when the caller's context deadline
+// ended a rate-limit sleep, and nil otherwise.
+func (e *APIError) Unwrap() error {
+	return e.cause
 }
 
 // Is reports whether target is the sentinel for the error's type, so

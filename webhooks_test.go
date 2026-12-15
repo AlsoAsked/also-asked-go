@@ -72,8 +72,11 @@ type vector struct {
 			} `json:"search"`
 		} `json:"event"`
 		Error *struct {
-			Class  string `json:"class"`
-			Reason string `json:"reason"`
+			Class           string   `json:"class"`
+			Reason          string   `json:"reason"`
+			Retryable       *bool    `json:"retryable"`
+			MessageContains []string `json:"messageContains"`
+			SecretsAbsent   bool     `json:"secretsAbsent"`
 		} `json:"error"`
 	} `json:"expect"`
 }
@@ -133,14 +136,28 @@ func TestWebhookVectors(t *testing.T) {
 		if !v.runsInGo() {
 			continue
 		}
+		if len(v.Forms) == 0 {
+			t.Errorf("%s lists no forms", v.ID)
+			continue
+		}
+		supported := false
 		for _, form := range v.Forms {
-			if form == "stream" {
+			switch form {
+			case "raw", "request":
+				supported = true
+			case "stream":
+				continue
+			default:
+				t.Errorf("%s has unknown form %q", v.ID, form)
 				continue
 			}
 			t.Run(v.ID+"/"+form, func(t *testing.T) {
 				t.Parallel()
 				runVector(t, &v, form)
 			})
+		}
+		if !supported {
+			t.Errorf("%s has no form Go supports", v.ID)
 		}
 	}
 }
@@ -165,12 +182,51 @@ func runVector(t *testing.T, v *vector, form string) {
 	}
 	if v.Expect.Error != nil {
 		checkVectorError(t, err, v.Expect.Error.Class, v.Expect.Error.Reason)
+		if err == nil {
+			t.Fatalf("err = nil, want %s", v.Expect.Error.Class)
+		}
+		checkVectorErrorExpectations(t, v, err)
 		return
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkVectorEvent(t, v, event)
+}
+
+// checkVectorErrorExpectations checks the error's optional expectation fields.
+func checkVectorErrorExpectations(t *testing.T, v *vector, err error) {
+	t.Helper()
+	if v.Expect.Error.Retryable != nil {
+		if retryable, ok := alsoaskedRetryable(err); !ok || retryable != *v.Expect.Error.Retryable {
+			t.Errorf("retryable = %v, want %v", retryable, *v.Expect.Error.Retryable)
+		}
+	}
+	for _, text := range v.Expect.Error.MessageContains {
+		if !strings.Contains(err.Error(), text) {
+			t.Errorf("%q doesn't contain %q", err.Error(), text)
+		}
+	}
+	if v.Expect.Error.SecretsAbsent && v.SigningKey != "" && strings.Contains(err.Error(), v.SigningKey) {
+		t.Errorf("the signing key appears in %q", err.Error())
+	}
+}
+
+// alsoaskedRetryable returns the Retryable field of a webhook error class.
+func alsoaskedRetryable(err error) (retryable, ok bool) {
+	if e, found := errors.AsType[*alsoasked.WebhookVerificationError](err); found {
+		return e.Retryable, true
+	}
+	if e, found := errors.AsType[*alsoasked.WebhookMalformedBodyError](err); found {
+		return e.Retryable, true
+	}
+	if e, found := errors.AsType[*alsoasked.WebhookBodyTooLargeError](err); found {
+		return e.Retryable, true
+	}
+	if e, found := errors.AsType[*alsoasked.ConfigurationError](err); found {
+		return e.Retryable, true
+	}
+	return false, false
 }
 
 func checkVectorError(t *testing.T, err error, class, reason string) {
