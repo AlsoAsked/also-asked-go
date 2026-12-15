@@ -8,7 +8,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
-- The conformance submodule moves to `contract-v1.10.0`. The runner keeps the idempotency key in the
+- Conformance test lint fixes: `errors.Is` comparisons, `errors.AsType`, a checked type assertion,
+  and a documented `checkMeta` complexity suppression.
+- The conformance submodule moves to `contract-v1.10.1`. The runner keeps the idempotency key in the
   `searchInputs` dump, serialises search inputs without truncation, shares checker-vector checks
   with the scenario runner, checks `distinctSteps`, checks the explicit `Cause` for outcome-unknown
   errors and distinguishes cancellation error classes; the README states the Go network defaults.

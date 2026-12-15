@@ -479,8 +479,7 @@ func dumpSearchInputs(inputs alsoasked.SearchInputs) jsonObject {
 // field of an outcome-unknown error (nil when unset, never the context error
 // its Unwrap returns), else Unwrap.
 func causeOf(err error) error {
-	var unknown *alsoasked.SearchOutcomeUnknownError
-	if errors.As(err, &unknown) {
+	if unknown, ok := errors.AsType[*alsoasked.SearchOutcomeUnknownError](err); ok {
 		return unknown.Cause
 	}
 	return errors.Unwrap(err)

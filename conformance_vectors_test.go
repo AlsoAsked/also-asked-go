@@ -118,7 +118,7 @@ func TestRunnerSearchInputsOmitSeesEveryByteAndTheKey(t *testing.T) {
 		},
 	}
 	dump := dumpError(withKey)
-	if got, _ := asObject(dump["searchInputs"])["idempotencyKey"].(string); got != key {
+	if got, ok := asObject(dump["searchInputs"])["idempotencyKey"].(string); !ok || got != key {
 		t.Errorf("dumpSearchInputs dropped the key: got %q", got)
 	}
 	if problems := checkErrorExtras("id", withKey, dump, jsonObject{"searchInputsOmit": []any{key}}); len(problems) == 0 {
@@ -153,14 +153,14 @@ func TestRunnerHasCauseUsesTheOutcomeUnknownCauseField(t *testing.T) {
 	}
 	cause := errors.New("last response")
 	withCause := &alsoasked.SearchOutcomeUnknownError{Cause: cause}
-	if got := causeOf(withCause); got != cause {
+	if got := causeOf(withCause); !errors.Is(got, cause) {
 		t.Errorf("causeOf = %v, want the explicit Cause", got)
 	}
 	if problem := checkHasCause(causeOf(withCause), true); problem != "" {
 		t.Errorf("hasCause failed an outcome-unknown error with a Cause: %s", problem)
 	}
 	plain := fmt.Errorf("wrapped: %w", context.Canceled)
-	if got := causeOf(plain); got != context.Canceled {
+	if got := causeOf(plain); !errors.Is(got, context.Canceled) {
 		t.Errorf("causeOf = %v, want Unwrap for a non-outcome error", got)
 	}
 }
@@ -268,7 +268,7 @@ func TestRunnerCancelledExpectsOutcomeUnknown(t *testing.T) {
 }
 
 // TestRunnerCancelledDistinguishesOutcomeUnknown proves a cancellation
-// expectation accepts only the contract's error class: plain context.Canceled
+// expectation accepts only the contract's error class: plain [context.Canceled]
 // without an ambiguous POST, and *SearchOutcomeUnknownError after one.
 func TestRunnerCancelledDistinguishesOutcomeUnknown(t *testing.T) {
 	t.Parallel()

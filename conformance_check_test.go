@@ -235,6 +235,8 @@ func describeOutcome(out *stepOutcome) string {
 }
 
 // checkMeta checks the response metadata of a step's value.
+//
+//nolint:gocognit // one branch per expected metadata shape
 func (r *runner) checkMeta(id string, value any, want jsonObject) []string {
 	meta := dumpMeta(metaOf(value))
 	if meta == nil {
@@ -289,7 +291,7 @@ func (r *runner) checkCancelled(id string, out *stepOutcome) []string {
 		}
 		return nil
 	}
-	if isUnknown || out.err != context.Canceled {
+	if isUnknown || out.err != context.Canceled { //nolint:errorlint // the contract requires the plain sentinel, not a wrapped one
 		return []string{fmt.Sprintf("%s: cancelled: expected plain context.Canceled, got %s", id, describeError(out.err))}
 	}
 	return nil
