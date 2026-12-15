@@ -149,12 +149,9 @@ func cloudflareMessage(r *reply, body jsonObject, retryAfter *time.Duration) str
 			code = strconv.FormatFloat(f, 'f', -1, 64)
 		}
 	}
-	ray := r.identifier("CF-Ray")
+	ray := r.observedRayID()
 	if ray == "" {
 		ray = "unknown"
-		if s, ok := body["ray_id"].(string); ok {
-			ray = s
-		}
 	}
 	message := "Cloudflare returned error " + code + " (" + status + "). Ray ID " + ray + "."
 	if r.status == http.StatusTooManyRequests && retryAfter != nil {
@@ -209,14 +206,6 @@ func (e *requestErrors) responseError(r *reply, ex *exchange) (*requestIdentity,
 	typed := r.parsedBody()
 	retryAfter := e.retryAfter(r)
 	meta := metaOf(r, spec.idempotencyKey)
-	if meta.RayID == "" {
-		if rayID, ok := typed.object["ray_id"].(string); ok {
-			meta.RayID = rayID
-			if len(identity.rayIDs) == 0 {
-				identity.rayIDs = []string{rayID}
-			}
-		}
-	}
 	c := classifyResponse(r.status, typed)
 	message := c.typedMessage
 	if !c.hasMessage {

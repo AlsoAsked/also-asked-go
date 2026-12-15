@@ -8,6 +8,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- `model_manifest_test.go`: `TestPublicModelsMatchTheModelManifest` reflects every public model struct against
+  `conformance/spec/models.json`, comparing exported fields (except `Meta`) and the six core models' JSON tags;
+  `TestModelDecodersMatchManifestDefaults` checks the decoders' missing-field defaults, and
+  `TestModelDecodersRejectMissingRequiredIDs` checks the required `id`; they skip when the conformance directory is
+  absent, as `mise run nofixtures` requires.
 - The `names` task writes the surface file to a temporary file outside the module, so that `gorelease`, which zips the
   module in the same `check` run, no longer reads `.names/surface.json` while it is being written.
 - The packaging test, `mise run package` (`runexamples -package`): it builds the module zip from the tracked files of
@@ -370,6 +375,11 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Fixed
 
+- `reply.observedRayID()` is the one source for a response's Ray ID: the usable `CF-Ray` header, else for a response of
+  300 or above a non-empty string body `ray_id` without a comma. `exchange.record()`, `metaOf()` and the Cloudflare
+  message use it, so every attempt and redirect keeps its body Ray ID, a 2xx body's `ray_id` is ignored, and the old
+  body fallback in `requestErrors.responseError()` is gone. `messages_test.go` covers per-attempt body IDs, mixed
+  header/body order, redirects, invalid values (including numbers) and 2xx bodies.
 - The typed decoders match JSON keys exactly. `encoding/json` also matches a key that differs only in case, so
   `{"ID":"a"}` decoded to a search, `{"Id":"acc"}` to an account, `"Status"`, `"QUERIES"` and `"Created_At"` were read
   as the real fields, a v1 body with `"Event_ID"` was taken for a v1.1 one and `"EVENT_ID":5` made a v1 body

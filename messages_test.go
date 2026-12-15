@@ -11,6 +11,66 @@ import (
 const deletedSearchBody = `{"id":"9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba","deleted":true,` +
 	`"created_at":"2026-12-01T12:00:00Z","updated_at":"2026-12-01T12:01:00Z"}`
 
+// TestBodyRayIDsAreRecordedForEveryAttempt checks that a Cloudflare body's
+// ray_id is kept for each attempt, including redirects, in order.
+func TestBodyRayIDsAreRecordedForEveryAttempt(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		t.Helper()
+		stack := &fakeStack{script: []reply0{
+			jsonReply(http.StatusBadGateway, `{"status":502,"error_code":502,"ray_id":"body-a"}`),
+			jsonReply(http.StatusBadGateway, `{"status":502,"error_code":502,"ray_id":"body-b"}`),
+		}}
+		_, err := newUnitClient(t, stack, WithMaxRetries(1)).GetAccount(t.Context())
+		apiErr, ok := errors.AsType[*APIError](err)
+		if !ok || apiErr.RayID != "body-b" || len(apiErr.RayIDs) != 2 ||
+			apiErr.RayIDs[0] != "body-a" || apiErr.RayIDs[1] != "body-b" || apiErr.Attempts != 2 {
+			t.Fatalf("err = %+v", err)
+		}
+		mustContain(t, err.Error(), "No request ID; Ray ID body-b")
+
+		stack = &fakeStack{script: []reply0{
+			jsonReply(http.StatusServiceUnavailable, `{"status":503,"error_code":503}`, "CF-Ray", "header-a"),
+			jsonReply(http.StatusServiceUnavailable, `{"status":503,"error_code":503,"ray_id":"body-b"}`),
+		}}
+		_, err = newUnitClient(t, stack, WithMaxRetries(1)).GetAccount(t.Context())
+		apiErr, ok = errors.AsType[*APIError](err)
+		if !ok || apiErr.RayID != "body-b" || len(apiErr.RayIDs) != 2 ||
+			apiErr.RayIDs[0] != "header-a" || apiErr.RayIDs[1] != "body-b" {
+			t.Fatalf("mixed err = %+v", err)
+		}
+
+		stack = &fakeStack{script: []reply0{{
+			status: http.StatusFound,
+			header: http.Header{
+				"Location":     {"https://elsewhere.example/v1.1/account"},
+				"Content-Type": {"application/json"},
+			},
+			body: `{"status":302,"ray_id":"redirect-ray"}`,
+		}}}
+		_, err = newUnitClient(t, stack).GetAccount(t.Context())
+		unexpected, ok := errors.AsType[*UnexpectedResponseError](err)
+		if !ok || unexpected.RayID != "redirect-ray" || len(unexpected.RayIDs) != 1 ||
+			unexpected.RayIDs[0] != "redirect-ray" {
+			t.Fatalf("redirect err = %+v", err)
+		}
+		mustContain(t, err.Error(), "No request ID; Ray ID redirect-ray")
+
+		for _, ray := range []string{
+			`""`, `"a,b"`, `false`, `1.5`, `1`, `1.0`, `1e3`, `12345`, `12345678901234567890`,
+		} {
+			stack = &fakeStack{script: []reply0{
+				jsonReply(http.StatusBadGateway, `{"status":502,"error_code":502,"ray_id":`+ray+`}`),
+			}}
+			_, err = newUnitClient(t, stack, WithMaxRetries(0)).GetAccount(t.Context())
+			apiErr, ok = errors.AsType[*APIError](err)
+			if !ok || apiErr.RayID != "" || len(apiErr.RayIDs) != 0 {
+				t.Fatalf("ray_id %s: err = %+v", ray, err)
+			}
+		}
+	})
+}
+
 // TestCloudflareBodiesGiveTheirOwnMessages checks that the RFC 9457 bodies
 // Cloudflare sends give a message of their own, with the wait of a 1015.
 func TestCloudflareBodiesGiveTheirOwnMessages(t *testing.T) {

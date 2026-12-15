@@ -309,7 +309,9 @@ type FieldError struct {
 type ResponseMeta struct {
 	// RequestID is the X-Request-Id header; "" when the response had none.
 	RequestID string `json:"request_id,omitzero"`
-	// RayID is the CF-Ray header; "" when the response had none.
+	// RayID is the CF-Ray header, or an error response's Cloudflare JSON ray_id
+	// when it is a non-empty string without a comma and no usable header was
+	// sent; "" when the response had neither.
 	RayID string `json:"ray_id,omitzero"`
 	// Credits is the X-AlsoAsked-Credits header, the credits left; nil when the
 	// response had none.

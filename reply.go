@@ -75,10 +75,40 @@ func (r *reply) value(name string) (string, bool) {
 // once counts as missing.
 func (r *reply) identifier(name string) string {
 	v, ok := r.value(name)
-	if !ok || strings.Contains(v, ",") {
+	if !ok {
 		return ""
 	}
-	return v
+	return usableIdentifier(v)
+}
+
+// usableIdentifier returns value when it is non-empty and holds no comma.
+func usableIdentifier(value string) string {
+	if value == "" || strings.Contains(value, ",") {
+		return ""
+	}
+	return value
+}
+
+// observedRayID returns the Ray ID an error reports: the usable CF-Ray header,
+// or for an error response the Cloudflare JSON body's ray_id when it is a
+// non-empty string without a comma. A 2xx body's ray_id is not a response Ray
+// ID.
+func (r *reply) observedRayID() string {
+	if id := r.identifier("CF-Ray"); id != "" {
+		return id
+	}
+	if r.status < http.StatusMultipleChoices {
+		return ""
+	}
+	object := r.parsedBody().object
+	if object == nil {
+		return ""
+	}
+	value, ok := object["ray_id"].(string)
+	if !ok {
+		return ""
+	}
+	return usableIdentifier(value)
 }
 
 // undecodedEncoding returns the Content-Encoding of a 2xx that the HTTP stack
@@ -218,7 +248,11 @@ func isReplayed(r *reply) bool {
 }
 
 // metaOf returns the response's metadata with the search's key and whether
-// the server replayed it.
+// the server replayed it, filling in a body Ray ID for an error response.
 func metaOf(r *reply, key string) *ResponseMeta {
-	return r.responseMeta(key, isReplayed(r))
+	meta := r.responseMeta(key, isReplayed(r))
+	if meta.RayID == "" {
+		meta.RayID = r.observedRayID()
+	}
+	return meta
 }

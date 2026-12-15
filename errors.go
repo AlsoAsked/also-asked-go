@@ -224,7 +224,7 @@ type UnexpectedResponseError struct {
 	BodyExcerpt string
 	// RequestID is the last X-Request-Id seen; "" when no response had one.
 	RequestID string
-	// RayID is the last CF-Ray header seen; "" when no response had one.
+	// RayID is the last Ray ID seen; "" when no response had one.
 	RayID string
 	// RequestIDs are every request ID seen, in order.
 	RequestIDs []string
@@ -263,7 +263,7 @@ func (e *UnexpectedResponseError) Error() string {
 type APIConnectionError struct {
 	// RequestID is the last X-Request-Id seen; "" when no response had one.
 	RequestID string
-	// RayID is the last CF-Ray header seen; "" when no response had one.
+	// RayID is the last Ray ID seen; "" when no response had one.
 	RayID string
 	// RequestIDs are every request ID seen, in order.
 	RequestIDs []string
@@ -345,7 +345,7 @@ type SearchOutcomeUnknownError struct {
 	RetryBefore time.Time
 	// RequestID is the last X-Request-Id seen; "" when no response had one.
 	RequestID string
-	// RayID is the last CF-Ray header seen; "" when no response had one.
+	// RayID is the last Ray ID seen; "" when no response had one.
 	RayID string
 	// RequestIDs are every request ID seen, in order.
 	RequestIDs []string
@@ -407,7 +407,7 @@ type SearchWaitTimeoutError struct {
 	IdempotencyKey string
 	// RequestID is the last X-Request-Id seen; "" when no response had one.
 	RequestID string
-	// RayID is the last CF-Ray header seen; "" when no response had one.
+	// RayID is the last Ray ID seen; "" when no response had one.
 	RayID string
 	// RetryAfter is the last response's Retry-After; nil when it had none.
 	RetryAfter *time.Duration
@@ -447,7 +447,7 @@ type SearchDeletedError struct {
 	IdempotencyKey string
 	// RequestID is the last X-Request-Id seen; "" when no response had one.
 	RequestID string
-	// RayID is the last CF-Ray header seen; "" when no response had one.
+	// RayID is the last Ray ID seen; "" when no response had one.
 	RayID string
 	// RetryAfter is the last response's Retry-After; nil when it had none.
 	RetryAfter *time.Duration

@@ -260,7 +260,7 @@ func (e *exchange) record(r *reply) {
 	if id := r.identifier("X-Request-Id"); id != "" {
 		e.requestIDs = append(e.requestIDs, id)
 	}
-	if id := r.identifier("CF-Ray"); id != "" {
+	if id := r.observedRayID(); id != "" {
 		e.rayIDs = append(e.rayIDs, id)
 	}
 }
