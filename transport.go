@@ -74,15 +74,15 @@ func (t *transport) attempt(ctx context.Context, ex *exchange) *sent {
 		facts.kind, facts.err, facts.local = sentNone, err, true
 		return &facts
 	}
-	if t.cfg.seams.onAttempt != nil {
-		t.cfg.seams.onAttempt(timeout)
-	}
 	attemptCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	req, err := t.newRequest(attemptCtx, ex, body)
 	if err != nil {
 		facts.kind, facts.err, facts.local = sentNone, err, true
 		return &facts
+	}
+	if t.cfg.seams.onAttempt != nil {
+		t.cfg.seams.onAttempt(timeout)
 	}
 	headerTimer := time.AfterFunc(timeout, func() { cancel(errHeadersTimeout) })
 	resp, err := t.client.Do(req)

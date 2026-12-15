@@ -75,6 +75,9 @@ func (l *retryLoop) request(ctx context.Context, spec *requestSpec) (*outcome, e
 		s := l.transport.attempt(ctx, ex)
 		if s.local {
 			ex.attemptNumber--
+			if pending := ex.ambiguousPost(); pending != nil {
+				return nil, l.errs.outcomeUnknown(ex, pending, nil, s.err, nil, nil)
+			}
 			return nil, s.err //nolint:wrapcheck // A local build failure has no API error class.
 		}
 		ex.lastAttemptAt = s.sentAt

@@ -33,5 +33,5 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
   stays in `bodyExcerpt`, and a `WaitForSearch` whose deadline has already passed sends nothing and ends its
   `SearchWaitTimeoutError` message with the `No request was sent, GET /search/{id}.` sentence.
 - `NewClientFromEnv` applies each `ClientOption` once, and a request that can't be built locally is not counted as
-  an ambiguous attempt. The `handle_errors` example gives the right advice for a poll's typed `not_found` and for a
-  failed poll's `UnexpectedResponseError`.
+  an attempt and keeps an earlier ambiguous POST's outcome-unknown error. The `handle_errors` example gives the right
+  advice for a poll's typed `not_found` and for a failed poll's `UnexpectedResponseError`.

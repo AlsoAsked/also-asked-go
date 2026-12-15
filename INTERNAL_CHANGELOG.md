@@ -11,7 +11,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 - Regression tests in `review_fixes_test.go` for the end-of-request error wrapping, late conflict sleeps, replay
   headers, last-response `Retry-After`, zero-progress/stalled bodies, status 600, base URL whitespace, untyped
   message precedence, repeated single-value headers, BOM excerpts, offset-overflow timestamps, expired
-  `WaitForSearch` contexts, and single option application; `coverage_test.go` asserts the error classes and
+  `WaitForSearch` contexts, single option application, and a local build failure after an ambiguous POST;
+  `coverage_test.go` asserts the error classes and
   `ctxEnd` cases, and `client_test.go`'s too-long key case now uses 256 `a` bytes.
 - The examples module is linted by `golangci-lint run` in `mise run examples`, with exclusions for example-only
   command logging, long snippet comments and teaching branches; the webhook example tests now cover a v1 body with

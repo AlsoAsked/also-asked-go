@@ -384,8 +384,42 @@ func TestALocalRequestBuildFailureIsNotAnAttempt(t *testing.T) {
 	if err == nil || err.Error() != "body failed" {
 		t.Fatalf("err = %v", err)
 	}
-	if len(stack.seen()) != 0 || state.ambiguous || len(stack.seen()) != 0 {
+	if len(stack.seen()) != 0 || state.ambiguous {
 		t.Errorf("sent %d requests, ambiguous %v", len(stack.seen()), state.ambiguous)
+	}
+}
+
+// TestALocalRequestBuildFailureAfterAnAmbiguousAttemptKeepsTheKey checks that
+// an outcome-unknown error from an earlier attempt is not replaced by the bare
+// local failure, and that the failed attempt is not counted or observed.
+func TestALocalRequestBuildFailureAfterAnAmbiguousAttemptKeepsTheKey(t *testing.T) {
+	t.Parallel()
+	stack := &fakeStack{script: []reply0{{status: http.StatusBadGateway, body: "bad gateway"}}}
+	s := zeroJitter()
+	s.sleep = func(context.Context, time.Duration) error { return nil }
+	observed := 0
+	s.onAttempt = func(time.Duration) { observed++ }
+	client := newUnitClient(t, stack, withSeams(s))
+	state := startState("key", SearchInputs{Terms: []string{"coffee"}}, time.Now(), true)
+	spec := client.newSpec(t.Context(), http.MethodPost, "/search")
+	spec.idempotencyKey = "key"
+	spec.search = &searchCall{state: state}
+	calls := 0
+	spec.body = func(bool) ([]byte, error) {
+		calls++
+		if calls == 1 {
+			return []byte(`{"terms":["coffee"],"async":true}`), nil
+		}
+		return nil, errors.New("body failed")
+	}
+	_, err := client.loop.request(t.Context(), spec)
+	unknown, ok := errors.AsType[*SearchOutcomeUnknownError](err)
+	if !ok || unknown.Attempts != 1 || unknown.IdempotencyKey != "key" ||
+		unknown.Cause == nil || unknown.Cause.Error() != "body failed" {
+		t.Fatalf("err = %#v", err)
+	}
+	if len(stack.seen()) != 1 || observed != 1 {
+		t.Errorf("sent %d requests, observed %d attempts", len(stack.seen()), observed)
 	}
 }
 
