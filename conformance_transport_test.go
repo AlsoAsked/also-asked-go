@@ -309,6 +309,19 @@ func headerValues(header http.Header, name string) []string {
 	return values
 }
 
+// headerFromPairs builds headers from ordered [name, value] pairs; a name
+// that repeats keeps every value.
+func headerFromPairs(pairs any) http.Header {
+	header := http.Header{}
+	for _, item := range asList(pairs) {
+		pair := asList(item)
+		if len(pair) == 2 {
+			header.Add(asString(pair[0]), asString(pair[1]))
+		}
+	}
+	return header
+}
+
 func firstHeader(header http.Header, name string) string {
 	if values := headerValues(header, name); len(values) > 0 {
 		return values[0]
@@ -418,12 +431,37 @@ func (s *scriptedTransport) checkHeaders(exchange *scriptedExchange, req *http.R
 			out = append(out, "forbidden header "+name)
 		}
 	}
-	for _, name := range asStrings(headers["exactlyOnce"]) {
-		if count := len(headerValues(req.Header, name)); count != 1 {
+	out = append(out, checkExactlyOnceHeaders(req.Header, headers["exactlyOnce"])...)
+	return out
+}
+
+// checkExactlyOnceHeaders checks that each named header is sent exactly once.
+func checkExactlyOnceHeaders(header http.Header, wanted any) []string {
+	var out []string
+	for _, name := range asStrings(wanted) {
+		if count := len(headerValues(header, name)); count != 1 {
 			out = append(out, fmt.Sprintf("header %s was sent %d times, expected exactly once", name, count))
 		}
 	}
 	return out
+}
+
+// checkUUID4Value returns why a header value isn't a lowercase UUID v4.
+func checkUUID4Value(name, value string) string {
+	if uuid4Pattern.MatchString(value) {
+		return ""
+	}
+	return fmt.Sprintf("header %s %q isn't a lowercase UUID v4", name, value)
+}
+
+// checkUUID4Header checks that a named header is sent once as a lowercase
+// UUID v4.
+func checkUUID4Header(header http.Header, name string) string {
+	values := headerValues(header, name)
+	if len(values) != 1 {
+		return fmt.Sprintf("header %s was sent %d times, expected exactly once", name, len(values))
+	}
+	return checkUUID4Value(name, values[0])
 }
 
 // headerProblem checks one required header's single value.
@@ -457,8 +495,8 @@ func (s *scriptedTransport) literalHeaderProblem(name, actual, wanted string) []
 	case "$any":
 		return nil
 	case "$uuid4":
-		if !uuid4Pattern.MatchString(actual) {
-			return []string{fmt.Sprintf("header %s %q isn't a lowercase UUID v4", name, actual)}
+		if problem := checkUUID4Value(name, actual); problem != "" {
+			return []string{problem}
 		}
 		return nil
 	case "$apiKey", "$sandboxKey":

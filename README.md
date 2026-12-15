@@ -402,6 +402,10 @@ Every API call takes a `context.Context` first: its deadline, or cancelling it, 
 sets a deadline on each call; see [serverless](examples/serverless/lambda/main.go). With `WithHTTPClient`, the
 transport is yours: see [custom_http_client](examples/core/custom_http_client/main.go).
 
+By default the SDK uses `net/http`'s `http.DefaultTransport`: `ProxyFromEnvironment` reads `HTTP_PROXY`, `HTTPS_PROXY`
+and `NO_PROXY` (loopback hosts are never proxied), and certificates come from the system certificate pool. The
+conformance `wire/proxy-connect` case records that Go used `HTTPS_PROXY`; `WithHTTPClient` is how you change either.
+
 ## Testing
 
 Use a sandbox key and `alsoasked.WithEnvironment(alsoasked.EnvironmentSandbox)`, so a test can never spend live

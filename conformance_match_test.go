@@ -131,6 +131,16 @@ func show(value any) string {
 	return text
 }
 
+// serialise renders a value as its complete JSON, without show's truncation,
+// for checks that must see every byte.
+func serialise(value any) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Sprintf("%v", value)
+	}
+	return string(encoded)
+}
+
 // leakedSecret reports whether a secret, raw or trimmed, appears in one of
 // the strings.
 func leakedSecret(forms, secrets []string) bool {
@@ -204,90 +214,42 @@ var knownCheckerKeys = map[string]bool{
 // observed value of a checker vector, or "" when it holds.
 // tools/checker_vectors.py is the reference.
 func checkerFailure(key string, wanted any, actual jsonObject, secrets []string) string {
-	if check, ok := checkers[key]; ok {
-		return check(wanted, actual, secrets)
-	}
-	return ""
-}
-
-// checkers hold one check per expectation key of the checker vectors.
-var checkers = map[string]func(wanted any, actual jsonObject, secrets []string) string{
-	"secretsAbsent":      checkSecretsAbsent,
-	"stringFormsOmit":    checkStringFormsOmit,
-	"messageNotContains": checkMessageNotContains,
-	"exactlyOnce":        checkExactlyOnce,
-	"uuid4":              checkUUID4,
-	"replayed":           checkReplayed,
-	"requestIds":         checkRequestIDs,
-	"hasCause":           checkHasCause,
-	"serialisedKeeps":    checkSerialisedKeeps,
-	"serialisedDrops":    checkSerialisedDrops,
-	"searchInputsOmit":   checkSearchInputsOmit,
-	"match":              checkMatch,
-}
-
-func checkSecretsAbsent(wanted any, actual jsonObject, secrets []string) string {
-	if leakedSecret(asStrings(actual["strings"]), secrets) && asBool(wanted) {
-		return "a secret appears in a message or string form"
-	}
-	return ""
-}
-
-func checkStringFormsOmit(wanted any, actual jsonObject, _ []string) string {
-	if text, shown := shownText(asStrings(actual["strings"]), asStrings(wanted)); shown {
-		return fmt.Sprintf("a string form shows %q", text)
-	}
-	return ""
-}
-
-func checkMessageNotContains(wanted any, actual jsonObject, _ []string) string {
-	for _, text := range asStrings(wanted) {
-		if strings.Contains(asString(actual["message"]), text) {
-			return fmt.Sprintf("the message contains %q", text)
+	switch key {
+	case "secretsAbsent":
+		return checkSecretsAbsent(wanted, asStrings(actual["strings"]), secrets)
+	case "stringFormsOmit":
+		return checkStringFormsOmit(asStrings(actual["strings"]), asStrings(wanted))
+	case "messageNotContains":
+		return checkMessageNotContains(asString(actual["message"]), wanted, nil)
+	case "exactlyOnce":
+		if problems := checkExactlyOnceHeaders(headerFromPairs(actual["headers"]), wanted); len(problems) > 0 {
+			return problems[0]
 		}
+		return ""
+	case "uuid4":
+		return checkUUID4Header(headerFromPairs(actual["headers"]), asString(wanted))
+	case "replayed":
+		return checkReplayed(asObject(actual["meta"])["replayed"], wanted)
+	case "requestIds":
+		return checkRequestIDs(actual["requestIds"], wanted)
+	case "hasCause":
+		return checkHasCause(actual["cause"], wanted)
+	case "serialisedKeeps":
+		return checkSerialisedKeeps(wanted, actual)
+	case "serialisedDrops":
+		return checkSerialisedDrops(wanted, actual)
+	case "searchInputsOmit":
+		return checkSearchInputsOmit(wanted, actual["searchInputs"])
+	case "match":
+		return checkMatch(actual["value"], wanted)
+	default:
+		return ""
 	}
-	return ""
 }
 
-func checkExactlyOnce(wanted any, actual jsonObject, _ []string) string {
-	for _, name := range asStrings(wanted) {
-		if sent := len(headerPairValues(actual["headers"], name)); sent != 1 {
-			return fmt.Sprintf("%s is sent %d times", name, sent)
-		}
-	}
-	return ""
-}
-
-func checkUUID4(wanted any, actual jsonObject, _ []string) string {
-	values := headerPairValues(actual["headers"], asString(wanted))
-	if len(values) != 1 || !uuid4Pattern.MatchString(values[0]) {
-		return asString(wanted) + " isn't one version 4 UUID"
-	}
-	return ""
-}
-
-func checkReplayed(wanted any, actual jsonObject, _ []string) string {
-	if got, ok := asObject(actual["meta"])["replayed"].(bool); !ok || got != asBool(wanted) {
-		return "meta.replayed differs"
-	}
-	return ""
-}
-
-func checkRequestIDs(wanted any, actual jsonObject, _ []string) string {
-	if show(actual["requestIds"]) != show(wanted) {
-		return "requestIds differ, or are in another order"
-	}
-	return ""
-}
-
-func checkHasCause(wanted any, actual jsonObject, _ []string) string {
-	if asBool(wanted) && actual["cause"] == nil {
-		return "the error dropped its cause"
-	}
-	return ""
-}
-
-func checkSerialisedKeeps(wanted any, actual jsonObject, _ []string) string {
+// The real runner checks neither serialised key: Go errors have no
+// serialisation. These keep the checker vectors' documented behavior.
+func checkSerialisedKeeps(wanted any, actual jsonObject) string {
 	for _, name := range asStrings(wanted) {
 		if !has(asObject(actual["serialised"]), name) {
 			return "the serialised error lost " + name
@@ -296,7 +258,7 @@ func checkSerialisedKeeps(wanted any, actual jsonObject, _ []string) string {
 	return ""
 }
 
-func checkSerialisedDrops(wanted any, actual jsonObject, _ []string) string {
+func checkSerialisedDrops(wanted any, actual jsonObject) string {
 	for _, name := range asStrings(wanted) {
 		if has(asObject(actual["serialised"]), name) {
 			return "the serialised error still holds " + name
@@ -305,34 +267,11 @@ func checkSerialisedDrops(wanted any, actual jsonObject, _ []string) string {
 	return ""
 }
 
-func checkSearchInputsOmit(wanted any, actual jsonObject, _ []string) string {
-	encoded := show(actual["searchInputs"])
-	for _, text := range asStrings(wanted) {
-		if strings.Contains(encoded, text) {
-			return "searchInputs holds a value it must omit"
-		}
-	}
-	return ""
-}
-
-func checkMatch(wanted any, actual jsonObject, _ []string) string {
-	if problems := mismatches(actual["value"], wanted, "value"); len(problems) > 0 {
+func checkMatch(actual, wanted any) string {
+	if problems := mismatches(actual, wanted, "value"); len(problems) > 0 {
 		return problems[0]
 	}
 	return ""
-}
-
-// headerPairValues lists the values of the [name, value] pairs that carry
-// the name.
-func headerPairValues(headers any, name string) []string {
-	var values []string
-	for _, pair := range asList(headers) {
-		items := asList(pair)
-		if len(items) == 2 && strings.EqualFold(asString(items[0]), name) {
-			values = append(values, asString(items[1]))
-		}
-	}
-	return values
 }
 
 // vectorFailure returns why a checker vector's observed value fails its

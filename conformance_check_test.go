@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ var outcomeKeys = map[string]bool{
 
 // expectKeys are the keys the top level of `expect` may have.
 var expectKeys = map[string]bool{
-	"construct": true, "distinctIdempotencyKeys": true, "elapsed": true, "proxySawConnect": true,
+	"construct": true, "distinctIdempotencyKeys": true, "distinctSteps": true, "elapsed": true, "proxySawConnect": true,
 	"realTime": true, "steps": true,
 }
 
@@ -74,10 +75,8 @@ func (r *runner) constructFailures(client *alsoasked.Client, buildErr error) (fa
 	}
 	dump := jsonObject{"environment": environment, "baseUrl": alsoasked.ClientBaseURL(client), "defaults": alsoasked.ResolvedDefaults(client)}
 	failures = mismatches(dump, outcome["value"], "c1")
-	if asBool(outcome["secretsAbsent"]) {
-		if leakedSecret(valueForms(client), []string{r.apiKey}) {
-			failures = append(failures, "c1: secretsAbsent: a secret appears in the client")
-		}
+	if problem := checkSecretsAbsent(outcome["secretsAbsent"], valueForms(client), []string{r.apiKey}); problem != "" {
+		failures = append(failures, "c1: secretsAbsent: "+problem)
 	}
 	return failures, false
 }
@@ -106,6 +105,7 @@ func (r *runner) checkPlayed(elapsed, wall time.Duration) []string {
 		failures = append(failures, r.checkOutcome(id, out, asObject(steps[id]))...)
 	}
 	failures = append(failures, r.checkDistinctKeys()...)
+	failures = append(failures, r.checkDistinctSteps()...)
 	return append(failures, r.checkTiming(elapsed, wall)...)
 }
 
@@ -131,6 +131,32 @@ func (r *runner) checkDistinctKeys() []string {
 		seen[key] = true
 	}
 	return nil
+}
+
+// checkDistinctSteps checks that the steps named by distinctSteps each
+// returned a value and that every value differs, using the normalised dump as
+// the stable form.
+func (r *runner) checkDistinctSteps() []string {
+	steps := asStrings(r.expected["distinctSteps"])
+	if len(steps) == 0 {
+		return nil
+	}
+	seen := map[string]string{}
+	var failures []string
+	for _, id := range steps {
+		out := r.steps[id]
+		if out == nil || out.err != nil || out.value == nil {
+			failures = append(failures, fmt.Sprintf("distinctSteps: step %s returned no value", id))
+			continue
+		}
+		value := serialise(dumpValue(out.value))
+		if first, duplicate := seen[value]; duplicate {
+			failures = append(failures, fmt.Sprintf("distinctSteps: steps %s and %s returned equal values", first, id))
+			continue
+		}
+		seen[value] = id
+	}
+	return failures
 }
 
 // checkTiming checks the elapsed bounds and the real-time ceiling.
@@ -187,10 +213,7 @@ func (r *runner) checkOutcome(id string, out *stepOutcome, expected jsonObject) 
 		}
 		return r.checkError(id, out.err, asObject(expected["error"]), secrets)
 	case has(expected, "cancelled"):
-		if out.cancelled && out.err != nil && errors.Is(out.err, context.Canceled) {
-			return nil
-		}
-		return []string{fmt.Sprintf("%s: expected cancellation, got %s", id, describeOutcome(out))}
+		return r.checkCancelled(id, out)
 	case out.err != nil:
 		return []string{fmt.Sprintf("%s: unexpected error %s", id, describeError(out.err))}
 	}
@@ -235,11 +258,141 @@ func (r *runner) checkMeta(id string, value any, want jsonObject) []string {
 		if name == "present" || name == "absent" {
 			continue
 		}
+		if name == "replayed" {
+			if problem := checkReplayed(meta[name], r.bindings(want[name])); problem != "" {
+				failures = append(failures, fmt.Sprintf("%s: meta.%s mismatch: %s", id, name, problem))
+			}
+			continue
+		}
 		if problems := mismatches(meta[name], r.bindings(want[name]), name); len(problems) > 0 {
 			failures = append(failures, fmt.Sprintf("%s: meta.%s mismatch: %s", id, name, problems[0]))
 		}
 	}
 	return failures
+}
+
+// checkCancelled checks a cancellation: the context's own error when the
+// call had no ambiguous POST /search, and an outcome-unknown error wrapping
+// it after an ambiguous attempt.
+func (r *runner) checkCancelled(id string, out *stepOutcome) []string {
+	if !out.cancelled || out.err == nil || !errors.Is(out.err, context.Canceled) {
+		return []string{fmt.Sprintf("%s: expected cancellation, got %s", id, describeOutcome(out))}
+	}
+	wantUnknown := r.cancelledExpectsOutcomeUnknown(id)
+	_, isUnknown := errors.AsType[*alsoasked.SearchOutcomeUnknownError](out.err)
+	if wantUnknown {
+		if !isUnknown {
+			return []string{fmt.Sprintf(
+				"%s: cancelled: expected *SearchOutcomeUnknownError after an ambiguous POST /search, got %s",
+				id, describeError(out.err),
+			)}
+		}
+		return nil
+	}
+	if isUnknown || out.err != context.Canceled {
+		return []string{fmt.Sprintf("%s: cancelled: expected plain context.Canceled, got %s", id, describeError(out.err))}
+	}
+	return nil
+}
+
+// cancelledExpectsOutcomeUnknown reports whether the scenario's script has an
+// ambiguous POST /search attempt for the cancelled step: one sent before the
+// cancel that either had no complete response or ended on a response that
+// doesn't prove no search exists. A complete 2xx before the cancel makes the
+// search known, so a later cancel ends with the context's own error.
+func (r *runner) cancelledExpectsOutcomeUnknown(id string) bool {
+	cancelAt, ok := cancelTimeOf(r.scenario, id)
+	if !ok {
+		return false
+	}
+	known, ambiguous := false, false
+	for _, raw := range asList(r.scenario["exchanges"]) {
+		exchange := asObject(raw)
+		if asString(exchange["step"]) != id {
+			continue
+		}
+		request := asObject(exchange["request"])
+		if asString(request["method"]) != http.MethodPost || asString(request["path"]) != "/search" {
+			continue
+		}
+		start := requestWindowStart(request)
+		if start > cancelAt {
+			continue
+		}
+		reply := asObject(exchange["reply"])
+		if !replyCompleteBefore(reply, start, cancelAt) {
+			ambiguous = true
+			continue
+		}
+		if status := replyStatus(reply); asString(reply["fault"]) == "" && status >= 200 && status < 300 {
+			known, ambiguous = true, false
+			continue
+		}
+		if replyAmbiguous(reply) {
+			ambiguous = true
+		}
+	}
+	return ambiguous && !known
+}
+
+// cancelTimeOf returns the virtual time at which the scenario cancels id.
+func cancelTimeOf(scenario jsonObject, id string) (float64, bool) {
+	for _, raw := range asList(scenario["steps"]) {
+		step := asObject(raw)
+		if asString(step["cancel"]) != id {
+			continue
+		}
+		at, ok := asFloat(step["at"])
+		return at, ok
+	}
+	return 0, false
+}
+
+// requestWindowStart returns the earliest virtual time the request may be
+// sent.
+func requestWindowStart(request jsonObject) float64 {
+	window := asList(request["window"])
+	if len(window) != 2 {
+		return 0
+	}
+	start, _ := asFloat(window[0])
+	return start
+}
+
+// replyCompleteBefore reports whether the exchange's reply would be read
+// whole before the cancel time.
+func replyCompleteBefore(reply jsonObject, start, cancelAt float64) bool {
+	if asString(reply["fault"]) != "" {
+		return false
+	}
+	delay, _ := asFloat(reply["delayHeaders"])
+	gap, _ := asFloat(reply["bodyGap"])
+	return start+delay+gap <= cancelAt
+}
+
+// replyStatus returns a reply's status, 200 when the script leaves it out.
+func replyStatus(reply jsonObject) int {
+	if status, ok := asInt(reply["status"]); ok {
+		return status
+	}
+	return http.StatusOK
+}
+
+// replyAmbiguous reports whether a complete POST /search reply leaves the
+// search's outcome unknown under the contract's retry table: a typed
+// idempotency conflict, or any 5xx except 525 and 526 whose body type isn't
+// exactly internal_server.
+func replyAmbiguous(reply jsonObject) bool {
+	status := replyStatus(reply)
+	body := asObject(asObject(reply["body"])["json"])
+	switch status {
+	case http.StatusConflict:
+		return asString(body["status"]) == "idempotency_key_in_progress"
+	case 525, 526:
+		return false
+	default:
+		return status >= 500 && status < 600 && asString(body["status"]) != "internal_server"
+	}
 }
 
 // checkValue checks a step's value against the scenario's, and that the
@@ -249,13 +402,13 @@ func (r *runner) checkValue(id string, value any, expected jsonObject, secrets [
 	dump := dumpValue(value)
 	for _, name := range asStrings(expected["stringFormsOmit"]) {
 		text := fmt.Sprint(pick(dump, name))
-		if _, shown := shownText(printForms(value), []string{text}); shown {
-			failures = append(failures, fmt.Sprintf("%s: stringFormsOmit: %s appears in a string form", id, name))
+		if problem := checkStringFormsOmit(printForms(value), []string{text}); problem != "" {
+			failures = append(failures, fmt.Sprintf("%s: stringFormsOmit: %s", id, problem))
 		}
 	}
 	failures = append(failures, mismatches(dump, r.bindings(expected["value"]), id)...)
-	if asBool(expected["secretsAbsent"]) && leakedSecret(valueForms(value), secrets) {
-		failures = append(failures, id+": secretsAbsent: a secret appears in the value's forms")
+	if problem := checkSecretsAbsent(expected["secretsAbsent"], valueForms(value), secrets); problem != "" {
+		failures = append(failures, id+": secretsAbsent: "+problem)
 	}
 	return failures
 }
@@ -272,6 +425,12 @@ func (r *runner) checkError(id string, err error, want jsonObject, secrets []str
 		if errorSkipKeys[key] {
 			continue
 		}
+		if key == "requestIds" {
+			if problem := checkRequestIDs(dump[key], r.bindings(want[key])); problem != "" {
+				failures = append(failures, id+": "+problem)
+			}
+			continue
+		}
 		if problems := mismatches(dump[key], r.bindings(want[key]), key); len(problems) > 0 {
 			failures = append(failures, fmt.Sprintf("%s: %s %s != %s", id, key, show(dump[key]), show(want[key])))
 		}
@@ -279,8 +438,8 @@ func (r *runner) checkError(id string, err error, want jsonObject, secrets []str
 	failures = append(failures, checkErrorExtras(id, err, dump, want)...)
 	failures = append(failures, checkPresence(id, dump, want)...)
 	failures = append(failures, checkMessage(id, dump, want)...)
-	if asBool(want["secretsAbsent"]) && leakedSecret(errorForms(err), secrets) {
-		failures = append(failures, id+": secretsAbsent: a secret appears in the error's forms")
+	if problem := checkSecretsAbsent(want["secretsAbsent"], errorForms(err), secrets); problem != "" {
+		failures = append(failures, id+": secretsAbsent: "+problem)
 	}
 	return failures
 }
@@ -302,16 +461,76 @@ func checkErrorExtras(id string, err error, dump, want jsonObject) []string {
 		}
 	}
 	// Go errors have no serialised form, so serialisedKeeps and serialisedDrops have nothing to read.
-	if asBool(want["hasCause"]) && causeOf(err) == nil {
-		failures = append(failures, id+": hasCause: the error dropped its cause")
+	if problem := checkHasCause(causeOf(err), want["hasCause"]); problem != "" {
+		failures = append(failures, id+": hasCause: "+problem)
 	}
-	text := show(dump["searchInputs"])
-	for _, item := range asStrings(want["searchInputsOmit"]) {
-		if strings.Contains(text, item) {
-			return append(failures, id+": searchInputsOmit: searchInputs holds a value it must omit")
-		}
+	if problem := checkSearchInputsOmit(want["searchInputsOmit"], dump["searchInputs"]); problem != "" {
+		return append(failures, id+": searchInputsOmit: "+problem)
 	}
 	return failures
+}
+
+// checkSecretsAbsent returns why one of the forms leaks a secret when the
+// expectation asks for no leak.
+func checkSecretsAbsent(wanted any, forms, secrets []string) string {
+	if asBool(wanted) && leakedSecret(forms, secrets) {
+		return "a secret appears in a message or string form"
+	}
+	return ""
+}
+
+// checkStringFormsOmit returns why one of the texts appears in a string form.
+func checkStringFormsOmit(forms, texts []string) string {
+	if text, shown := shownText(forms, texts); shown {
+		return fmt.Sprintf("a string form shows %q", text)
+	}
+	return ""
+}
+
+// checkMessageNotContains returns why a message holds forbidden text.
+func checkMessageNotContains(message string, wanted any, values map[string]string) string {
+	for _, text := range asStrings(wanted) {
+		if part := fill(text, values); strings.Contains(message, part) {
+			return fmt.Sprintf("message contains %q", part)
+		}
+	}
+	return ""
+}
+
+// checkReplayed returns why a response's replayed flag differs.
+func checkReplayed(actual, wanted any) string {
+	if got, ok := actual.(bool); !ok || got != asBool(wanted) {
+		return "meta.replayed differs"
+	}
+	return ""
+}
+
+// checkRequestIDs returns why an error's request IDs differ, order included.
+func checkRequestIDs(actual, wanted any) string {
+	if show(actual) == show(wanted) {
+		return ""
+	}
+	return fmt.Sprintf("requestIds %s != %s", show(actual), show(wanted))
+}
+
+// checkHasCause returns why an error that must carry a cause doesn't.
+func checkHasCause(actual, wanted any) string {
+	if asBool(wanted) && actual == nil {
+		return "the error dropped its cause"
+	}
+	return ""
+}
+
+// checkSearchInputsOmit returns why an error's serialised search inputs hold
+// a value they must omit.
+func checkSearchInputsOmit(wanted, searchInputs any) string {
+	text := serialise(searchInputs)
+	for _, item := range asStrings(wanted) {
+		if strings.Contains(text, item) {
+			return "searchInputs holds a value it must omit"
+		}
+	}
+	return ""
 }
 
 // checkArgument checks an InvalidArgumentError's argument: literal text
@@ -367,10 +586,8 @@ func checkMessage(id string, dump, want jsonObject) []string {
 			failures = append(failures, fmt.Sprintf("%s: message lacks %q", id, part))
 		}
 	}
-	for _, text := range asStrings(want["messageNotContains"]) {
-		if part := fill(text, values); strings.Contains(message, part) {
-			failures = append(failures, fmt.Sprintf("%s: message contains %q", id, part))
-		}
+	if problem := checkMessageNotContains(message, want["messageNotContains"], values); problem != "" {
+		failures = append(failures, id+": "+problem)
 	}
 	for _, repeated := range repeatedSentences(message) {
 		failures = append(failures, fmt.Sprintf("%s: %s", id, repeated))

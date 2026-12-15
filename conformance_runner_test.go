@@ -243,7 +243,11 @@ func (r *runner) setEnvironment(t interface{ Setenv(key, value string) }) {
 	}
 	for _, name := range sortedKeys(env) {
 		if !strings.HasPrefix(name, "ALSOASKED_") {
-			t.Setenv(name, replacePlaceholders(asString(env[name]), r.placeholders))
+			value := replacePlaceholders(asString(env[name]), r.placeholders)
+			t.Setenv(name, value)
+			if strings.Contains(name, "PROXY") {
+				t.Setenv(strings.ToLower(name), value)
+			}
 		}
 	}
 }

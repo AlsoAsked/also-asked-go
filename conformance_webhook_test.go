@@ -30,14 +30,7 @@ func hasForm(vector jsonObject, form string) bool {
 // vectorHeaders builds request headers from a vector's ordered pairs; a
 // name that repeats keeps every value, as a server's parsed header does.
 func vectorHeaders(vector jsonObject) http.Header {
-	header := http.Header{}
-	for _, item := range asList(vector["headers"]) {
-		pair := asList(item)
-		if len(pair) == 2 {
-			header.Add(asString(pair[0]), asString(pair[1]))
-		}
-	}
-	return header
+	return headerFromPairs(vector["headers"])
 }
 
 // chunkReader hands a body out in fixed chunks and records how much was
@@ -175,10 +168,10 @@ func checkVector(vector jsonObject, outcome vectorOutcome) []string {
 		}
 	}
 	failures = append(failures, checkReads(vector, outcome)...)
-	if asBool(want["secretsAbsent"]) {
-		if leakedSecret(errorForms(outcome.err), []string{asString(vector["signingKey"])}) {
-			failures = append(failures, "error: secretsAbsent: the signing key appears in the error forms")
-		}
+	if problem := checkSecretsAbsent(
+		want["secretsAbsent"], errorForms(outcome.err), []string{asString(vector["signingKey"])},
+	); problem != "" {
+		failures = append(failures, "error: secretsAbsent: "+problem)
 	}
 	return failures
 }

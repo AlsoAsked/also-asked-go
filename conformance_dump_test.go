@@ -455,11 +455,12 @@ func dumpFieldErrors(fieldErrors []alsoasked.FieldError) []any {
 }
 
 // dumpSearchInputs is the flat dump of an error's search inputs: the
-// terms, then each option as the call set it. The idempotency key is never
-// in it.
+// terms, then each option as the call set it. A correct error never holds
+// the idempotency key here; one that does still has it dumped, so
+// searchInputsOmit can catch it.
 func dumpSearchInputs(inputs alsoasked.SearchInputs) jsonObject {
 	options := inputs.Options
-	return jsonObject{
+	out := jsonObject{
 		"terms":          stringsDump(inputs.Terms),
 		"language":       optionalText(string(options.Language)),
 		"region":         optionalText(string(options.Region)),
@@ -468,14 +469,18 @@ func dumpSearchInputs(inputs alsoasked.SearchInputs) jsonObject {
 		"notifyWebhooks": pointerDump(options.NotifyWebhooks),
 		"coordinates":    dumpCoordinates(options.Coordinates),
 	}
+	if options.IdempotencyKey != "" {
+		out["idempotencyKey"] = options.IdempotencyKey
+	}
+	return out
 }
 
-// causeOf is the error's cause as the contract means it: the Cause field
-// of an outcome-unknown error, whose Unwrap returns only a context error,
-// else Unwrap.
+// causeOf is the error's cause as the contract means it: the explicit Cause
+// field of an outcome-unknown error (nil when unset, never the context error
+// its Unwrap returns), else Unwrap.
 func causeOf(err error) error {
 	var unknown *alsoasked.SearchOutcomeUnknownError
-	if errors.As(err, &unknown) && unknown.Cause != nil {
+	if errors.As(err, &unknown) {
 		return unknown.Cause
 	}
 	return errors.Unwrap(err)

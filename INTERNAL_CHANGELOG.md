@@ -8,6 +8,10 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- The conformance submodule moves to `contract-v1.10.0`. The runner keeps the idempotency key in the
+  `searchInputs` dump, serialises search inputs without truncation, shares checker-vector checks
+  with the scenario runner, checks `distinctSteps`, checks the explicit `Cause` for outcome-unknown
+  errors and distinguishes cancellation error classes; the README states the Go network defaults.
 - Regression tests in `review_fixes_test.go` for the end-of-request error wrapping, late conflict sleeps, replay
   headers, last-response `Retry-After`, zero-progress/stalled bodies, status 600, base URL whitespace, untyped
   message precedence, repeated single-value headers, BOM excerpts, offset-overflow timestamps, expired
