@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -32,6 +31,26 @@ var errorSkipKeys = map[string]bool{
 	"class": true, "messageContains": true, "messageNotContains": true, "present": true, "absent": true,
 	"fields": true, "secretsAbsent": true, "bodyExcerptLength": true, "argument": true,
 	"hasCause": true, "serialisedKeeps": true, "serialisedDrops": true, "searchInputsOmit": true,
+}
+
+// errorKeys are the keys an error expectation may have: the keys with a check
+// of their own and the error fields the dump holds.
+var errorKeys = func() map[string]bool {
+	keys := map[string]bool{}
+	for key := range errorSkipKeys {
+		keys[key] = true
+	}
+	for _, field := range errorFields {
+		keys[field[0]] = true
+	}
+	return keys
+}()
+
+// metaKeys are the keys a meta expectation may have: the dumped metadata
+// fields and the present/absent lists.
+var metaKeys = map[string]bool{
+	"requestId": true, "rayId": true, "credits": true, "rateLimit": true, "retryAfter": true,
+	"idempotencyKey": true, "replayed": true, "present": true, "absent": true,
 }
 
 // bindings resolves the $ref values inside an expectation.
@@ -104,6 +123,11 @@ func (r *runner) checkPlayed(elapsed, wall time.Duration) []string {
 		}
 		failures = append(failures, r.checkOutcome(id, out, asObject(steps[id]))...)
 	}
+	for _, id := range r.stepIDs() {
+		if _, ok := steps[id]; !ok {
+			failures = append(failures, id+": the scenario step has no expectation")
+		}
+	}
 	failures = append(failures, r.checkDistinctKeys()...)
 	failures = append(failures, r.checkDistinctSteps()...)
 	return append(failures, r.checkTiming(elapsed, wall)...)
@@ -159,21 +183,51 @@ func (r *runner) checkDistinctSteps() []string {
 	return failures
 }
 
-// checkTiming checks the elapsed bounds and the real-time ceiling.
+// checkTiming checks the elapsed bounds and the real-time ceiling. A malformed
+// bound fails the run rather than being skipped.
 func (r *runner) checkTiming(elapsed, wall time.Duration) []string {
 	var failures []string
-	if ceiling, ok := asFloat(asObject(r.expected["realTime"])["max"]); ok && wall.Seconds() > ceiling {
-		failures = append(failures, fmt.Sprintf("realTime: the call took %.2f real seconds, over the %s s ceiling", wall.Seconds(), formatSeconds(secondsOf(ceiling))))
-	}
-	if bounds := asObject(r.expected["elapsed"]); bounds != nil {
-		low, _ := asFloat(bounds["min"])
-		high, ok := asFloat(bounds["max"])
-		if !ok {
-			high = math.Inf(1)
+	if value, present := r.expected["realTime"]; present {
+		ceiling, bounds := asObject(value), asObject(value)
+		for _, key := range sortedKeys(bounds) {
+			if key != "max" {
+				failures = append(failures, "realTime: unknown expectation key "+key)
+			}
 		}
-		const slack = 1e-6
-		if got := elapsed.Seconds(); got < low-slack || got > high+slack {
-			failures = append(failures, fmt.Sprintf("elapsed %s outside %s", formatSeconds(elapsed), show(bounds)))
+		max, ok := asFloat(ceiling["max"])
+		switch {
+		case bounds == nil || !ok:
+			failures = append(failures, "realTime: max isn't a number")
+		case wall.Seconds() > max:
+			failures = append(failures, fmt.Sprintf(
+				"realTime: the call took %.2f real seconds, over the %s s ceiling",
+				wall.Seconds(), formatSeconds(secondsOf(max)),
+			))
+		}
+	}
+	if value, present := r.expected["elapsed"]; present {
+		bounds := asObject(value)
+		if bounds == nil {
+			failures = append(failures, "elapsed: expectation isn't an object")
+		} else {
+			for _, key := range sortedKeys(bounds) {
+				if key != "min" && key != "max" {
+					failures = append(failures, "elapsed: unknown expectation key "+key)
+				}
+			}
+			low, lowOK := asFloat(bounds["min"])
+			high, highOK := asFloat(bounds["max"])
+			switch {
+			case !lowOK:
+				failures = append(failures, "elapsed: min isn't a number")
+			case !highOK:
+				failures = append(failures, "elapsed: max isn't a number")
+			default:
+				const slack = 1e-6
+				if got := elapsed.Seconds(); got < low-slack || got > high+slack {
+					failures = append(failures, fmt.Sprintf("elapsed %s outside %s", formatSeconds(elapsed), show(bounds)))
+				}
+			}
 		}
 	}
 	return failures
@@ -243,13 +297,31 @@ func (r *runner) checkMeta(id string, value any, want jsonObject) []string {
 		return []string{id + ": meta missing"}
 	}
 	var failures []string
+	for _, name := range sortedKeys(want) {
+		if !metaKeys[name] {
+			failures = append(failures, fmt.Sprintf("%s: unknown meta expectation key %s", id, name))
+		}
+	}
 	for _, name := range asStrings(want["present"]) {
+		if !metaKeys[name] || name == "present" || name == "absent" {
+			failures = append(failures, fmt.Sprintf("%s: unknown meta field %s", id, name))
+			continue
+		}
+		if name == "replayed" {
+			failures = append(failures, fmt.Sprintf("%s: meta.replayed is a value, not a presence field", id))
+			continue
+		}
 		if meta[name] == nil {
 			failures = append(failures, fmt.Sprintf("%s: meta.%s missing", id, name))
 		}
 	}
 	for _, name := range asStrings(want["absent"]) {
-		if name == "replayed" && meta[name] == false {
+		if !metaKeys[name] || name == "present" || name == "absent" {
+			failures = append(failures, fmt.Sprintf("%s: unknown meta field %s", id, name))
+			continue
+		}
+		if name == "replayed" {
+			failures = append(failures, fmt.Sprintf("%s: meta.replayed is a value, not an absence field", id))
 			continue
 		}
 		if meta[name] != nil {
@@ -257,7 +329,7 @@ func (r *runner) checkMeta(id string, value any, want jsonObject) []string {
 		}
 	}
 	for _, name := range sortedKeys(want) {
-		if name == "present" || name == "absent" {
+		if name == "present" || name == "absent" || !metaKeys[name] {
 			continue
 		}
 		if name == "replayed" {
@@ -403,6 +475,10 @@ func (r *runner) checkValue(id string, value any, expected jsonObject, secrets [
 	var failures []string
 	dump := dumpValue(value)
 	for _, name := range asStrings(expected["stringFormsOmit"]) {
+		if !hasDumpField(dump, name) {
+			failures = append(failures, fmt.Sprintf("%s: stringFormsOmit names a field the dumped value doesn't have: %s", id, name))
+			continue
+		}
 		text := fmt.Sprint(pick(dump, name))
 		if problem := checkStringFormsOmit(printForms(value), []string{text}); problem != "" {
 			failures = append(failures, fmt.Sprintf("%s: stringFormsOmit: %s", id, problem))
@@ -415,6 +491,23 @@ func (r *runner) checkValue(id string, value any, expected jsonObject, secrets [
 	return failures
 }
 
+// hasDumpField reports whether a dotted field path exists in a dumped value.
+func hasDumpField(value any, name string) bool {
+	current := value
+	for _, part := range strings.Split(name, ".") {
+		object := asObject(current)
+		if object == nil {
+			return false
+		}
+		next, present := object[part]
+		if !present {
+			return false
+		}
+		current = next
+	}
+	return true
+}
+
 // checkError checks the error a step must have returned: its class, fields,
 // message, and that no secret leaked into it.
 func (r *runner) checkError(id string, err error, want jsonObject, secrets []string) []string {
@@ -424,6 +517,10 @@ func (r *runner) checkError(id string, err error, want jsonObject, secrets []str
 		failures = append(failures, fmt.Sprintf("%s: error %s != %s", id, got, asString(want["class"])))
 	}
 	for _, key := range sortedKeys(want) {
+		if !errorKeys[key] {
+			failures = append(failures, fmt.Sprintf("%s: unknown error expectation key %s", id, key))
+			continue
+		}
 		if errorSkipKeys[key] {
 			continue
 		}
@@ -515,10 +612,17 @@ func checkRequestIDs(actual, wanted any) string {
 	return fmt.Sprintf("requestIds %s != %s", show(actual), show(wanted))
 }
 
-// checkHasCause returns why an error that must carry a cause doesn't.
+// checkHasCause returns why an error's cause differs from the expectation.
 func checkHasCause(actual, wanted any) string {
-	if asBool(wanted) && actual == nil {
+	wantedCause, ok := wanted.(bool)
+	if !ok {
+		return ""
+	}
+	if wantedCause && actual == nil {
 		return "the error dropped its cause"
+	}
+	if !wantedCause && actual != nil {
+		return "the error kept a cause it must not have"
 	}
 	return ""
 }

@@ -52,6 +52,10 @@ var handWrittenBodies = []string{
 	`{"id":"a","status":"success","queries":[{"results":[{"results":[{}]},{}]}]}`,
 	`{"id":"a","status":"success","queries":[{"term":"t","results":[{"question":"q","results":[{"question":"c"}]},` +
 		`{"question":"c"}]}]}`,
+	`{"id":"a","depth":1.1e2}`, `{"id":"a","depth":2147483647}`, `{"id":"a","depth":2147483648}`,
+	`{"id":"a","queries":[{"results":[{"position":[52,52.0,1.1e2,52.5,2147483648,"3"]}]}]}`,
+	`{"id":"a","latitude":52,"longitude":52.0}`, `{"id":"a","latitude":true,"longitude":0}`,
+	`{"id":"acc","credits":52.0}`, `{"id":"acc","credits":true}`, `{"id":"acc","credits":9223372036854775808}`,
 	`{"id":"a","status":"running","queries":[{"term":"t"}]}`, `{"id":"a","status":"running","queries":null}`,
 	`{"id":"a","queries":{}}`, `{"id":"a","queries":[5]}`, `{"id":"a","queries":[{"results":5}]}`,
 	`{"id":"a","queries":[{"results":[5]}]}`, `{"id":"a","queries":[{"results":[{"results":5}]}]}`,
@@ -179,7 +183,7 @@ func collectReplyBodies(node any, add func([]byte)) {
 func compareDecoders[T any](t *testing.T, name string, body []byte, tree func(any) (*T, error), typed func([]byte) (*T, error)) {
 	t.Helper()
 	var want *T
-	wire, parseErr := parseJSON(body)
+	wire, parseErr := oracleParseJSON(body)
 	wantErr := parseErr
 	if parseErr == nil {
 		want, wantErr = tree(wire)

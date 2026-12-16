@@ -198,14 +198,14 @@ func (s *scanner) texts() []string {
 	return list
 }
 
-// integers reads a list of integers; nil where the value isn't a list.
-func (s *scanner) integers() []lenInt {
+// integers reads a list of int32 integers; nil where the value isn't a list.
+func (s *scanner) integers() []lenInt32 {
 	if s.peek() != '[' {
 		s.raw()
 		return nil
 	}
-	list := []lenInt{}
-	s.array(func() { list = append(list, lenient[lenInt](s)) })
+	list := []lenInt32{}
+	s.array(func() { list = append(list, lenient[lenInt32](s)) })
 	return list
 }
 
@@ -339,7 +339,7 @@ func (s *scanner) baseField(w *wireSearchBase, key []byte) bool {
 	case "deleted":
 		w.Deleted = lenient[optBool](s)
 	case "depth":
-		w.Depth = lenient[lenInt](s)
+		w.Depth = lenient[lenInt32](s)
 	case "cached":
 		w.Cached = lenient[optBool](s)
 	case "created_at":

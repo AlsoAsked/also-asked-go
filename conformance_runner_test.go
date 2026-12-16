@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	alsoasked "github.com/AlsoAsked/also-asked-go"
@@ -62,6 +63,31 @@ func (k *keySeam) failures() []string {
 		return []string{fmt.Sprintf("the SDK asked for %d keys, but the scenario lists %d", k.asked, len(k.keys))}
 	}
 	return nil
+}
+
+// TestRunnerKeySeamReportsOverrun checks that the key seam records asking
+// for more keys than the scenario lists, and doesn't fail a scenario without
+// a custom key list.
+func TestRunnerKeySeamReportsOverrun(t *testing.T) {
+	t.Parallel()
+	custom := newKeySeam(jsonObject{"keys": []any{"k1"}})
+	if got := custom.next(); got != "k1" {
+		t.Errorf("first key = %q", got)
+	}
+	if failures := custom.failures(); len(failures) != 0 {
+		t.Errorf("unused failure: %v", failures)
+	}
+	if got := custom.next(); !strings.HasPrefix(got, "overflow-key-") {
+		t.Errorf("overflow key = %q", got)
+	}
+	if failures := custom.failures(); len(failures) != 1 || !strings.Contains(failures[0], "asked for 2 keys") {
+		t.Errorf("failures = %v", failures)
+	}
+	uncustomed := newKeySeam(jsonObject{})
+	_ = uncustomed.next()
+	if failures := uncustomed.failures(); len(failures) != 0 {
+		t.Errorf("a scenario without keys failed: %v", failures)
+	}
 }
 
 // runClock is the clock the runner itself uses for waits, timers and

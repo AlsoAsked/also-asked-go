@@ -37,22 +37,29 @@ func run() error {
 	if results == "" {
 		results = ".cache/conformance-results.json"
 	}
-	args := []string{
-		"conformance/tools/check_results.py", results, "--language", "go",
-		"--skips", "conformance-skips.json", "--sdk-version", version, "--contract", contract,
-	}
-	for pass := range strings.SplitSeq(env("ALSOASKED_PASSES"), ",") {
-		if pass == "socket" {
-			args = append(args, "--socket-pass")
-			break
-		}
-	}
+	args := arguments(version, contract, results, env("ALSOASKED_PASSES"))
 	command := exec.CommandContext(context.Background(), "python3", args...) //nolint:gosec // The conformance repository's checker, with this tool's own arguments.
 	command.Stdout, command.Stderr = os.Stdout, os.Stderr
 	if err := command.Run(); err != nil {
 		return fmt.Errorf("check_results.py: %w", err)
 	}
 	return nil
+}
+
+// arguments builds the checker's arguments; the socket flag is added when the
+// pass list includes the socket pass.
+func arguments(version, contract, results, passes string) []string {
+	args := []string{
+		"conformance/tools/check_results.py", results, "--language", "go",
+		"--skips", "conformance-skips.json", "--sdk-version", version, "--contract", contract,
+	}
+	for pass := range strings.SplitSeq(passes, ",") {
+		if pass == "socket" {
+			args = append(args, "--socket-pass")
+			break
+		}
+	}
+	return args
 }
 
 // env reads a setting of the mise task that runs this tool.

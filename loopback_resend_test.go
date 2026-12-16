@@ -109,7 +109,7 @@ func TestGoResendsAKeyedPostOnceOnADeadKeepAliveConnection(t *testing.T) {
 	server := startResendServer(t)
 	var attempts atomic.Int32
 	set := realSeams()
-	set.onAttempt = func(time.Duration) { attempts.Add(1) }
+	set.onAttempt = func(*http.Request, time.Duration) { attempts.Add(1) }
 	client, err := NewClient(sandboxKey, WithBaseURL("http://"+server.listener.Addr().String()+"/v1.1"), withSeams(set))
 	if err != nil {
 		t.Fatal(err)

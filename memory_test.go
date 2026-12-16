@@ -233,3 +233,47 @@ func TestDecodeWebhookV1MemoryReport(t *testing.T) { //nolint:paralleltest // Th
 	t.Logf("readWebhook: %d results, peak heap above the baseline %d MB (%.1fx the body), allocated %d MB, took %v",
 		count, peak>>20, float64(peak)/float64(len(body)), allocated>>20, took.Round(time.Millisecond))
 }
+
+// TestMemoryReportBodiesDecode keeps the generated memory-report bodies
+// covered on every run, not only when ALSOASKED_MEMORY_REPORT is set, and
+// checks the sampler helper.
+func TestMemoryReportBodiesDecode(t *testing.T) {
+	t.Parallel()
+	body := memoryBody(2, 2)
+	search, err := readSearch(body, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(search.Queries) != 2 || !search.IsComplete() || search.Depth == nil || *search.Depth != 3 {
+		t.Fatalf("search = %d queries, complete %v, depth %v", len(search.Queries), search.IsComplete(), search.Depth)
+	}
+	count := 0
+	for range search.ResultsDepthFirst() {
+		count++
+	}
+	if want := 2 * (2 + 4 + 8); count != want {
+		t.Errorf("results = %d, want %d", count, want)
+	}
+	event, err := readWebhook(memoryV1Body(2, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if event.Format != WebhookFormatV1 || len(event.Search.Queries) != 2 || !event.Search.IsComplete() {
+		t.Fatalf("event = %s, %d queries, complete %v", event.Format, len(event.Search.Queries), event.Search.IsComplete())
+	}
+	v1Count := 0
+	for range event.Search.ResultsDepthFirst() {
+		v1Count++
+	}
+	if v1Count == 0 {
+		t.Error("the v1 memory body decoded no results")
+	}
+	var ran bool
+	_, allocated, _ := newHeapSampler().measure(func() {
+		ran = true
+		_, _ = readSearch(body, nil)
+	})
+	if !ran || allocated == 0 {
+		t.Errorf("sampler ran = %v, allocated = %d", ran, allocated)
+	}
+}

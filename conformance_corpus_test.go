@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 )
 
@@ -247,6 +248,46 @@ func loadScenario(entry scenarioEntry, caseName string) (jsonObject, error) {
 		}
 	}
 	return merged, nil
+}
+
+// TestRunnerLoadScenarioMergesCaseClientAndReplacesLists checks the case merge:
+// the case's client keys merge over the scenario's one level deep, and its
+// exchanges, expect and onlyFor replace the scenario's.
+func TestRunnerLoadScenarioMergesCaseClientAndReplacesLists(t *testing.T) {
+	t.Parallel()
+	fixturesAvailable(t)
+	entry := scenarioEntry{id: "faults/post-undecodable-2xx-then-replay", file: "scenarios/expanded/faults/post-undecodable-2xx-then-replay.json"}
+	parent, err := loadScenario(entry, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := loadScenario(entry, "stalled-body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, hasCases := merged["cases"]; hasCases {
+		t.Error("the merged scenario still has cases")
+	}
+	client := asObject(merged["client"])
+	if asString(client["apiKey"]) != "$sandboxKey" || asObject(client["options"])["baseUrl"] == nil ||
+		asObject(client["seams"])["bodyInactivityLimit"] == nil {
+		t.Errorf("merged client = %s", show(client))
+	}
+	if asString(merged["id"]) != "faults/post-undecodable-2xx-then-replay" {
+		t.Errorf("id = %q", asString(merged["id"]))
+	}
+	if !has(merged, "exchanges") || !has(merged, "expect") {
+		t.Error("the case didn't replace exchanges/expect")
+	}
+	caseObject := asObject(asObject(parent["cases"])["stalled-body"])
+	if has(caseObject, "exchanges") {
+		if show(merged["exchanges"]) != show(caseObject["exchanges"]) {
+			t.Error("exchanges weren't replaced by the case's")
+		}
+	}
+	if _, err := loadScenario(entry, "no-such-case"); err == nil {
+		t.Error("a missing case was accepted")
+	}
 }
 
 // vectorPath is the file of a webhook vector.

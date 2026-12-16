@@ -68,3 +68,59 @@ func TestSearchWaitTimeoutErrorWrapsTheContextDeadline(t *testing.T) {
 		})
 	}
 }
+
+// TestWaitTimeoutBoundsTheFinalBodyRead checks that waitTimeout caps the
+// final body read of PerformSearch and WaitForSearch, while WaitForSearch's
+// first GET body isn't capped by it.
+func TestWaitTimeoutBoundsTheFinalBodyRead(t *testing.T) {
+	t.Parallel()
+	const searchID = "9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba"
+	t.Run("WaitForSearch poll body", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			t.Helper()
+			poll := jsonReply(http.StatusOK, runningSearchBody)
+			poll.bodyGap = 10 * time.Second
+			stack := &fakeStack{script: []reply0{jsonReply(http.StatusOK, runningSearchBody), poll}}
+			start := time.Now()
+			_, err := newUnitClient(t, stack).WaitForSearch(t.Context(), searchID, WithWaitTimeout(8*time.Second))
+			timedOut, ok := errors.AsType[*SearchWaitTimeoutError](err)
+			if !ok || timedOut.SearchID != searchID ||
+				time.Since(start) != 8*time.Second || len(stack.seen()) != 2 {
+				t.Errorf("err = %v after %v, %d requests", err, time.Since(start), len(stack.seen()))
+			}
+		})
+	})
+	t.Run("PerformSearch POST body", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			t.Helper()
+			post := jsonReply(http.StatusOK, doneSearchBody)
+			post.bodyGap = 5 * time.Second
+			stack := &fakeStack{script: []reply0{post}}
+			start := time.Now()
+			_, err := newUnitClient(t, stack).PerformSearch(t.Context(), []string{"coffee"}, nil,
+				WithWaitTimeout(time.Second))
+			unknown, ok := errors.AsType[*SearchOutcomeUnknownError](err)
+			if !ok || unknown.IdempotencyKey == "" || unknown.Attempts != 1 ||
+				time.Since(start) != time.Second || len(stack.seen()) != 1 {
+				t.Errorf("err = %v after %v, %d requests", err, time.Since(start), len(stack.seen()))
+			}
+		})
+	})
+	t.Run("WaitForSearch first GET body is not capped", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			t.Helper()
+			first := jsonReply(http.StatusOK, doneSearchBody)
+			first.bodyGap = 2 * time.Second
+			stack := &fakeStack{script: []reply0{first}}
+			start := time.Now()
+			search, err := newUnitClient(t, stack).WaitForSearch(t.Context(), searchID, WithWaitTimeout(0))
+			if err != nil || search == nil || !search.IsComplete() ||
+				time.Since(start) != 2*time.Second || len(stack.seen()) != 1 {
+				t.Errorf("search = %+v, err = %v after %v", search, err, time.Since(start))
+			}
+		})
+	})
+}

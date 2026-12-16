@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"math/big"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -31,19 +33,51 @@ func stringLiteral(b []byte) (string, bool) {
 	return text, true
 }
 
-// integerLiteral reads a JSON number that holds an integer, 52 and 52.0 alike.
+// integerLiteral reads a JSON number that holds an integer in int64,
+// 52, 52.0 and 1.1e2 alike. A fraction or a value outside int64 isn't one.
 func integerLiteral(b []byte) (int64, bool) {
 	if len(b) == 0 || (b[0] != '-' && (b[0] < '0' || b[0] > '9')) {
 		return 0, false
 	}
-	if n, err := strconv.ParseInt(string(b), 10, 64); err == nil {
+	text := string(b)
+	if n, err := strconv.ParseInt(text, 10, 64); err == nil {
 		return n, true
 	}
-	f, err := strconv.ParseFloat(string(b), 64)
-	if err != nil || math.IsInf(f, 0) || f != math.Trunc(f) || math.Abs(f) >= 1<<63 {
+	if !strings.ContainsAny(text, ".eE") {
 		return 0, false
 	}
-	return int64(f), true
+	if len(text) > 256 {
+		return 0, false
+	}
+	// A zero mantissa is zero whatever the exponent.
+	mantissa := strings.TrimLeft(text, "-")
+	if i := strings.IndexAny(mantissa, "eE"); i >= 0 {
+		exponent := mantissa[i+1:]
+		if exponent != "" && (exponent[0] == '+' || exponent[0] == '-') {
+			exponent = exponent[1:]
+		}
+		if len(strings.TrimLeft(exponent, "0")) > 3 {
+			return 0, false
+		}
+		mantissa = mantissa[:i]
+	}
+	if strings.Trim(mantissa, "0.") == "" {
+		return 0, true
+	}
+	rat, ok := new(big.Rat).SetString(text)
+	if !ok || !rat.IsInt() || !rat.Num().IsInt64() {
+		return 0, false
+	}
+	return rat.Num().Int64(), true
+}
+
+// int32Literal reads a JSON number that holds an integer in int32.
+func int32Literal(b []byte) (int64, bool) {
+	n, ok := integerLiteral(b)
+	if !ok || n < -(1<<31) || n > 1<<31-1 {
+		return 0, false
+	}
+	return n, true
 }
 
 // optText is a JSON string; anything else, null included, is not ok.
@@ -123,6 +157,18 @@ func (i *lenInt) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// lenInt32 is a JSON number that holds an int32 integer; anything else is not ok.
+type lenInt32 struct {
+	n  int64
+	ok bool
+}
+
+// UnmarshalJSON reads the number and never fails.
+func (i *lenInt32) UnmarshalJSON(b []byte) error {
+	i.n, i.ok = int32Literal(b)
+	return nil
+}
+
 // lenTime is a JSON string that holds an RFC 3339 timestamp with Z or a
 // numeric offset; anything else is not ok.
 type lenTime struct {
@@ -174,7 +220,7 @@ func (p *presentText) UnmarshalJSON(b []byte) error {
 // below it, isn't a list of objects, which only a v1 webhook body refuses.
 type wireResult struct {
 	Question             optText
-	Position             []lenInt
+	Position             []lenInt32
 	AnswerExcerpt        optText
 	AnswerHref           optText
 	AnswerPageTitle      optText
@@ -208,7 +254,7 @@ type wireSearchBase struct {
 	Longitude optFloat
 	Status    optText
 	Deleted   optBool
-	Depth     lenInt
+	Depth     lenInt32
 	Cached    optBool
 	CreatedAt lenTime
 	UpdatedAt lenTime

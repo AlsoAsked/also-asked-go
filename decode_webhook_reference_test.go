@@ -49,7 +49,7 @@ func writeCanonical(out *strings.Builder, v any) {
 		}
 		out.WriteByte('}')
 	case json.Number:
-		if f, ok := asFloat(value); ok {
+		if f, ok := oracleFloat(value); ok {
 			out.WriteString(strconv.FormatFloat(f, 'g', -1, 64))
 		} else {
 			out.WriteString(value.String())
@@ -66,7 +66,7 @@ func writeCanonical(out *strings.Builder, v any) {
 // childObjects returns a result's child results that are objects.
 func childObjects(result jsonObject) []jsonObject {
 	var out []jsonObject
-	for _, item := range asList(result["results"]) {
+	for _, item := range oracleList(result["results"]) {
 		if object, ok := item.(jsonObject); ok {
 			out = append(out, object)
 		}

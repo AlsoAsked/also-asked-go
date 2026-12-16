@@ -1,11 +1,13 @@
 package alsoasked
 
 import (
-	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -180,7 +182,27 @@ func mustContain(t *testing.T, s string, parts ...string) {
 	}
 }
 
-// bodyOf returns the JSON body a request was sent with, without spaces.
-func bodyOf(req seenRequest) string {
-	return string(bytes.ReplaceAll([]byte(req.body), []byte(" "), nil))
+// sameJSON compares two request bodies as parsed JSON, as the contract
+// compares golden request bodies: key order and whitespace don't matter.
+func sameJSON(actual, expected string) bool {
+	var got, want any
+	if json.Unmarshal([]byte(actual), &got) != nil || json.Unmarshal([]byte(expected), &want) != nil {
+		return false
+	}
+	return reflect.DeepEqual(got, want)
+}
+
+// sameQuery compares a request's query as a parsed map, as the contract
+// compares expected queries: parameter order doesn't matter.
+func sameQuery(actual string, want map[string]string) bool {
+	got, err := url.ParseQuery(actual)
+	if err != nil || len(got) != len(want) {
+		return false
+	}
+	for name, value := range want {
+		if len(got[name]) != 1 || got[name][0] != value {
+			return false
+		}
+	}
+	return true
 }

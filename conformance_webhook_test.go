@@ -145,6 +145,11 @@ func checkVector(vector jsonObject, outcome vectorOutcome) []string {
 		}
 		failures := mismatches(dumpEvent(outcome.event), want, "event")
 		failures = append(failures, checkReads(vector, outcome)...)
+		if problem := checkSecretsAbsent(
+			asObject(want)["secretsAbsent"], valueForms(outcome.event), []string{asString(vector["signingKey"])},
+		); problem != "" {
+			failures = append(failures, "event: secretsAbsent: "+problem)
+		}
 		return failures
 	}
 	if outcome.err == nil {

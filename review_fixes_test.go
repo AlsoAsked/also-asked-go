@@ -398,7 +398,7 @@ func TestALocalRequestBuildFailureAfterAnAmbiguousAttemptKeepsTheKey(t *testing.
 	s := zeroJitter()
 	s.sleep = func(context.Context, time.Duration) error { return nil }
 	observed := 0
-	s.onAttempt = func(time.Duration) { observed++ }
+	s.onAttempt = func(*http.Request, time.Duration) { observed++ }
 	client := newUnitClient(t, stack, withSeams(s))
 	state := startState("key", SearchInputs{Terms: []string{"coffee"}}, time.Now(), true)
 	spec := client.newSpec(t.Context(), http.MethodPost, "/search")

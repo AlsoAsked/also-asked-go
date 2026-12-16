@@ -105,6 +105,7 @@ func TestBaseURLRules(t *testing.T) {
 		"http://127.0.0.1:8080/v1.1", "http://127.255.0.9/v1.1", "http://[::1]:9/v1.1", "HTTPS://example.com/v1.1",
 		"https://example.com/v1/alsoasked/v1.1", "https://example.com:443/gw/v1.1", "https://xn--bcher-kva.example/v1.1",
 		"https://example.com/v10", "https://example.com/v1.1/v1.1",
+		"https://example.com/v1.1/gateway..v2", "https://example.com/v1.1/v1.0",
 	}
 	for _, baseURL := range valid {
 		if _, err := NewClient(sandboxKey, WithBaseURL(baseURL)); err != nil {
@@ -147,7 +148,22 @@ func TestBaseURLRules(t *testing.T) {
 		"http://[::1]:/v1.1":                   "port",
 		"https://example.com/v1.1\n":           "whitespace",
 		"\thttps://example.com/v1.1":           "whitespace",
-		"https://exa mple.com/v1.1":            "valid URL",
+		"https://exa mple.com/v1.1":            "whitespace",
+		"https://example.com/v1.1\t":           "whitespace",
+		"https://example.com/v\t1.1":           "whitespace",
+		"https://example.com/v1.1\x00":         "control",
+		"https://example.com/v1.1\u00a0":       "whitespace",
+		"https://example.com/./v1.1":           "dot segments",
+		"https://example.com/v1.1/.":           "dot segments",
+		"https://example.com/v1.1/..":          "dot segments",
+		"https://example.com/../v1.1":          "dot segments",
+		"https://example.com/v1.1/%2e/gateway": "dot segments",
+		"https://example.com/v1.1/%2E%2E":      "dot segments",
+		"https://example.com/v1.1/.%2e":        "dot segments",
+		"https://example.com/v1.1/%2e%2e/":     "dot segments",
+		"https://example.com\\v1.1":            "backslash",
+		"https://example.com/v1.1\\x":          "backslash",
+		"https://example.com/v1.1/..\\x":       "backslash",
 	}
 	for baseURL, fragment := range refused {
 		_, err := NewClient(sandboxKey, WithBaseURL(baseURL))
@@ -165,22 +181,60 @@ func TestBaseURLRules(t *testing.T) {
 }
 
 // TestOptionsLastOneWinsAndDefaultsApply checks that options last one wins
-// and defaults apply.
+// and that the client's resolved defaults match the contract's literals, not
+// just the production constants that produce them.
 func TestOptionsLastOneWinsAndDefaultsApply(t *testing.T) {
 	t.Parallel()
-	client, err := NewClient(sandboxKey, WithMaxRetries(5), WithMaxRetries(1), WithRequestTimeout(7*time.Second))
+	client, err := NewClient(sandboxKey,
+		WithMaxRetries(5), WithMaxRetries(1),
+		WithRequestTimeout(7*time.Second),
+		WithMaxRetryWait(9*time.Second), WithMaxRetryWait(4*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if client.cfg.maxRetries != 1 || client.cfg.requestTimeout != 7*time.Second || client.cfg.maxRetryWait != maxRetryWaitDefault {
+	if client.cfg.maxRetries != 1 || client.cfg.requestTimeout != 7*time.Second || client.cfg.maxRetryWait != 4*time.Second {
 		t.Errorf("cfg = %+v", client.cfg)
 	}
 	defaults, err := NewClient(sandboxKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if defaults.cfg.maxRetries != 2 || defaults.cfg.requestTimeout != 0 || defaults.cfg.seams.bodyInactivityLimit != 30*time.Second {
-		t.Errorf("cfg = %+v", defaults.cfg)
+	resolved := ResolvedDefaults(defaults)
+	timeouts, ok := resolved["requestTimeout"].(map[string]any)
+	if !ok {
+		t.Fatalf("requestTimeout = %#v", resolved["requestTimeout"])
+	}
+	if timeouts["synchronousPerformSearchPost"] != 130.0 || timeouts["other"] != 30.0 {
+		t.Errorf("requestTimeout = %#v", timeouts)
+	}
+	want := map[string]any{
+		"maxRetries": 2, "maxRetryWait": 60.0, "waitTimeout": 1200.0,
+		"bodyInactivityLimit": 30.0, "startSearchConflictBudget": 15.0,
+		"conflictIntervalCap": 30.0, "backoffBase": 1.0, "backoffCap": 8.0,
+	}
+	for key, value := range want {
+		if resolved[key] != value {
+			t.Errorf("defaults[%s] = %#v, want %#v", key, resolved[key], value)
+		}
+	}
+	if defaults.cfg.maxRetries != 2 || defaults.cfg.requestTimeout != 0 ||
+		defaults.cfg.seams.bodyInactivityLimit != 30*time.Second {
+		t.Errorf("default cfg = %+v", defaults.cfg)
+	}
+	// The resolved timeout is observable on the wire seams as well.
+	var limits []time.Duration
+	s := zeroJitter()
+	s.onAttempt = func(_ *http.Request, d time.Duration) { limits = append(limits, d) }
+	stack := &fakeStack{script: []reply0{jsonReply(http.StatusOK, accountBody)}}
+	observed, err := NewClient(sandboxKey, WithHTTPClient(&http.Client{Transport: stack}), withSeams(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := observed.GetAccount(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(limits) != 1 || limits[0] != 30*time.Second {
+		t.Errorf("default request timeout = %v, want 30s", limits)
 	}
 }
 

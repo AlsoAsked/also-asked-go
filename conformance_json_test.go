@@ -3,7 +3,9 @@ package alsoasked_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"strconv"
@@ -15,13 +17,17 @@ import (
 // check needs their value, so the written form of a request body survives.
 type jsonObject = map[string]any
 
-// decodeJSON decodes data with its numbers as [json.Number].
+// decodeJSON decodes data with its numbers as [json.Number], and refuses
+// trailing tokens after the value.
 func decodeJSON(data []byte) (any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	var value any
 	if err := decoder.Decode(&value); err != nil {
 		return nil, fmt.Errorf("decode JSON: %w", err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("decode JSON: trailing data after the value")
 	}
 	return value, nil
 }

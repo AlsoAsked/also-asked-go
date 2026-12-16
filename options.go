@@ -30,11 +30,13 @@ func WithEnvironment(environment Environment) ClientOption {
 // prefix.
 //
 // The URL is never trimmed. After one trailing slash is removed, [NewClient]
-// returns a [*ConfigurationError] for a base URL with leading or trailing
-// whitespace, an empty path, a last path segment of v1 (use /v1.1), an empty
-// path segment, userinfo, a query or a fragment (even an empty one), an empty
-// or non-ASCII host, or a port that is empty (a trailing colon) or outside 1 to
-// 65535. The message never contains the key or the userinfo.
+// returns a [*ConfigurationError] for a base URL with whitespace or a control
+// character anywhere, a backslash anywhere, a path segment of . or ..
+// (written or percent-encoded), an empty path, a last path segment of v1 (use
+// /v1.1), an empty path segment, userinfo, a query or a fragment (even an
+// empty one), an empty or non-ASCII host, or a port that is empty (a trailing
+// colon) or outside 1 to 65535. The message never contains the key or the
+// userinfo.
 func WithBaseURL(baseURL string) ClientOption {
 	return ClientOption{apply: func(s *settings) {
 		s.baseURL, s.baseURLSet = baseURL, true

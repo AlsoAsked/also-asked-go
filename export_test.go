@@ -2,6 +2,7 @@ package alsoasked
 
 import (
 	"context"
+	"net/http"
 	"time"
 )
 
@@ -22,7 +23,7 @@ type RunnerSeams struct {
 	Random              func() float64
 	NewKey              func() string
 	BodyInactivityLimit time.Duration
-	OnAttempt           func(timeToHeaders time.Duration)
+	OnAttempt           func(req *http.Request, timeToHeaders time.Duration)
 }
 
 // SeamOptions turns the seams into the client options that attach them.

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	alsoasked "github.com/AlsoAsked/also-asked-go"
 )
 
 // selfScenario builds a scenario from JSON text for the tests of the
@@ -130,6 +132,40 @@ func TestRunnerTransportFindsEachProblem(t *testing.T) {
 	}
 }
 
+// TestRunnerTransportRefusesMalformedHeaderExpectationsAndTrailingBodyData
+// proves malformed required-header shapes and a body with trailing data fail
+// instead of constraining nothing.
+func TestRunnerTransportRefusesMalformedHeaderExpectationsAndTrailingBodyData(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		badHeader := strings.Replace(accountExchange, `"Accept": "application/json"`,
+			`"Accept": {"bogus": "x"}`, 1)
+		transport := selfTransport(t, badHeader)
+		selfSend(t, transport, selfRequest(t.Context(), t))
+		if problems := strings.Join(transport.problems(), "|"); !strings.Contains(problems, "header Accept expectation has unknown key bogus") {
+			t.Errorf("problems = %q", problems)
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		exchange := `{"id":"x1","request":{"method":"POST","path":"/search","query":{},` +
+			`"body":{"json":{"terms":["a"]}},"headers":{"required":{},"forbidden":[],"exactlyOnce":[]}},` +
+			`"reply":{"status":200}}`
+		transport := selfTransport(t, exchange)
+		req := selfRequest(t.Context(), t)
+		req.Method, req.Body = http.MethodPost, io.NopCloser(strings.NewReader(`{"terms":["a"]}garbage`))
+		req.ContentLength = int64(len(`{"terms":["a"]}garbage`))
+		selfSend(t, transport, req)
+		if problems := strings.Join(transport.problems(), "|"); !strings.Contains(problems, "body isn't UTF-8 JSON") {
+			t.Errorf("problems = %q", problems)
+		}
+	})
+	for _, text := range []string{`{} {}`, `{}x`, `{}[]`} {
+		if _, err := decodeJSON([]byte(text)); err == nil {
+			t.Errorf("decodeJSON accepted trailing data in %q", text)
+		}
+	}
+}
+
 // TestRunnerTransportReportsUnexpectedAndUnconsumed covers the two ends of a
 // script.
 func TestRunnerTransportReportsUnexpectedAndUnconsumed(t *testing.T) {
@@ -172,9 +208,9 @@ func TestRunnerTransportResetsTheConnection(t *testing.T) {
 	})
 }
 
-// TestRunnerTransportTimesOutWhenTheSDKCancels proves the timeout fault: it
-// waits for the SDK's own timer.
-func TestRunnerTransportTimesOutWhenTheSDKCancels(t *testing.T) {
+// TestRunnerTransportTimeoutFaultFollowsTheCallersCancel proves the timeout
+// fault waits until the caller's context cancels it.
+func TestRunnerTransportTimeoutFaultFollowsTheCallersCancel(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		transport := selfTransport(t, faultReply(`"fault": "timeout",`))
@@ -187,6 +223,58 @@ func TestRunnerTransportTimesOutWhenTheSDKCancels(t *testing.T) {
 		}
 		if !errors.Is(err, context.Canceled) || time.Since(start) != 30*time.Second {
 			t.Errorf("err = %v after %v", err, time.Since(start))
+		}
+	})
+}
+
+// TestRunnerTransportTimeoutFaultIsCutByTheSDKTimer drives a real client
+// through the timeout fault with its own request timeout, no manual cancel, so
+// the SDK's timer ends the attempt and the call raises its typed timeout.
+func TestRunnerTransportTimeoutFaultIsCutByTheSDKTimer(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		transport := selfTransport(t, faultReply(`"fault": "timeout",`))
+		options := []alsoasked.ClientOption{
+			alsoasked.WithBaseURL("http://127.0.0.1/s/self/v1.1"),
+			alsoasked.WithHTTPClient(&http.Client{Transport: transport}),
+			alsoasked.WithRequestTimeout(2 * time.Second),
+			alsoasked.WithMaxRetries(0),
+		}
+		options = append(options, alsoasked.SeamOptions(alsoasked.RunnerSeams{OnAttempt: transport.setLimit})...)
+		client, err := alsoasked.NewClient(sandboxKey, options...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		_, err = client.GetAccount(t.Context())
+		if _, ok := errors.AsType[*alsoasked.APITimeoutError](err); !ok || time.Since(start) != 2*time.Second {
+			t.Errorf("err = %v after %v", err, time.Since(start))
+		}
+	})
+}
+
+// TestRunnerTransportKeepsLimitsPerAttempt proves that two attempts with
+// different limits keep their own: the limit is attached to the request's
+// context, not one shared field the later attempt can overwrite.
+func TestRunnerTransportKeepsLimitsPerAttempt(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		exchange := func(id string, limit float64) string {
+			return `{"id": "` + id + `", "request": {"method": "GET", "path": "/account", "query": {}, "body": null,` +
+				` "timeToHeaders": ` + strconv.FormatFloat(limit, 'f', -1, 64) + `}, "reply": {"status": 200}}`
+		}
+		transport := selfTransport(t, exchange("x1", 2)+","+exchange("x2", 5))
+		ctx1, cancel1 := context.WithCancel(t.Context())
+		defer cancel1()
+		ctx2, cancel2 := context.WithCancel(t.Context())
+		defer cancel2()
+		req1, req2 := selfRequest(ctx1, t), selfRequest(ctx2, t)
+		transport.setLimit(req1, 2*time.Second)
+		transport.setLimit(req2, 5*time.Second)
+		selfSend(t, transport, req1)
+		selfSend(t, transport, req2)
+		if problems := transport.problems(); len(problems) != 0 {
+			t.Errorf("problems = %v", problems)
 		}
 	})
 }

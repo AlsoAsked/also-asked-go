@@ -2,10 +2,12 @@ package alsoasked
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -82,7 +84,7 @@ func (t *transport) attempt(ctx context.Context, ex *exchange) *sent {
 		return &facts
 	}
 	if t.cfg.seams.onAttempt != nil {
-		t.cfg.seams.onAttempt(timeout)
+		t.cfg.seams.onAttempt(req, timeout)
 	}
 	headerTimer := time.AfterFunc(timeout, func() { cancel(errHeadersTimeout) })
 	resp, err := t.client.Do(req)
@@ -95,9 +97,85 @@ func (t *transport) attempt(ctx context.Context, ex *exchange) *sent {
 	if err != nil {
 		return t.failed(attemptCtx, ex, err, resp, facts)
 	}
+	data, err = decodeContentEncoding(data, resp.Header)
+	if err != nil {
+		return t.failed(attemptCtx, ex, err, resp, facts)
+	}
 	facts.kind = sentWhole
 	facts.reply = &reply{status: resp.StatusCode, header: resp.Header, body: data, arrivedAt: t.cfg.seams.now()}
 	return &facts
+}
+
+// decodeContentEncoding decodes the compressed bodies the SDK asks for with
+// gzip. Go always asks for gzip; unlike net/http's gzip reader, it decodes
+// concatenated members as one stream and ignores trailing bytes after a
+// complete member. An encoding it can't decode is left as sent, header
+// included, for the caller's UnexpectedResponseError.
+func decodeContentEncoding(data []byte, header http.Header) ([]byte, error) {
+	value := header.Get("Content-Encoding")
+	if value == "" {
+		return data, nil
+	}
+	var codings []string
+	for token := range strings.SplitSeq(value, ",") {
+		if token = strings.TrimSpace(token); token != "" {
+			codings = append(codings, token)
+		}
+	}
+	for _, coding := range codings {
+		if !strings.EqualFold(coding, "gzip") && !strings.EqualFold(coding, "identity") {
+			return data, nil
+		}
+	}
+	for i := len(codings) - 1; i >= 0; i-- {
+		if !strings.EqualFold(codings[i], "gzip") {
+			continue
+		}
+		decoded, err := gunzip(data)
+		if err != nil {
+			return nil, err
+		}
+		data = decoded
+	}
+	header.Del("Content-Encoding")
+	return data, nil
+}
+
+// gunzip decodes every complete concatenated gzip member and, after at least
+// one complete member, ignores trailing bytes that don't start another gzip
+// member. A member that starts with gzip magic and is truncated or corrupt
+// still fails.
+func gunzip(data []byte) ([]byte, error) {
+	if len(data) == 0 {
+		return data, nil
+	}
+	var out bytes.Buffer
+	rest := data
+	complete := 0
+	for len(rest) > 0 {
+		if complete > 0 && (len(rest) < 2 || rest[0] != 0x1f || rest[1] != 0x8b) {
+			return out.Bytes(), nil
+		}
+		reader := bytes.NewReader(rest)
+		zr, err := gzip.NewReader(reader)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // The attempt reports it as a read failure.
+		}
+		zr.Multistream(false)
+		if _, err = io.Copy(&out, zr); err != nil {
+			_ = zr.Close()
+			return nil, err //nolint:wrapcheck // The attempt reports it as a read failure.
+		}
+		if err = zr.Close(); err != nil {
+			return nil, err //nolint:wrapcheck // The attempt reports it as a read failure.
+		}
+		rest = rest[len(rest)-reader.Len():]
+		complete++
+	}
+	if complete == 0 {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return out.Bytes(), nil
 }
 
 // prepare returns the body to send and the time to headers: shortened to the
@@ -138,6 +216,7 @@ func (t *transport) newRequest(ctx context.Context, ex *exchange, body []byte) (
 		return nil, err //nolint:wrapcheck // The retry loop reports it as the attempt's failure.
 	}
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept-Encoding", "gzip")
 	req.Header.Set("User-Agent", t.cfg.userAgent)
 	req.Header.Set("X-Api-Key", t.cfg.apiKey())
 	if body != nil {

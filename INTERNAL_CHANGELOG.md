@@ -8,6 +8,21 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- Tests for the settled cross-SDK rules: `NewIdempotencyKey` still works after `Close`; wrong-typed, fractional
+  and out-of-range response scalars decode as missing, with integral JSON numbers (`52`, `52.0`, `1.1e2`) accepted
+  in int32/int64 integer fields and finite numbers in coordinates; base-URL refusals for dot segments (written and
+  percent-encoded), backslashes and control/whitespace characters; call-scoped close continuation for
+  `WaitForSearch`, `PerformSearch` and the next `IterateSearches` page; `waitTimeout` cutting the final body read
+  of `PerformSearch` and `WaitForSearch` (and the first `WaitForSearch` GET body not being cut); pre-expired
+  deadlines and cancellations across every operation; delete confirmation after a 5xx and a 429 in either order;
+  model-manifest tags and defaults for all 11 models; deterministic memory-report body checks; and unit tests for
+  the `internal/cmd` tools (`checkresults`, `coverfloor`, `genlocales`, `surface`, `runexamples`, `smoke`).
+- Unit tests for the conformance checks the checker vectors didn't reach: unknown outcome, error and meta
+  expectation keys, `meta.replayed` as a presence/absence field, misspelled `stringFormsOmit` fields, malformed
+  `elapsed`/`realTime` bounds, missing step expectations, malformed required-header shapes, trailing JSON tokens,
+  per-attempt transport limits, key-seam overruns, case merges and result-merge ordering. The weaker duplicate
+  `TestWebhookVectors` helper in `webhooks_test.go` is removed: the canonical conformance vector test now covers
+  every vector and form, including empty `resultsDepthFirst` lists, reads, `secretsAbsent` and placeholders.
 - Conformance test lint fixes: `errors.Is` comparisons, `errors.AsType`, a checked type assertion,
   and a documented `checkMeta` complexity suppression.
 - The conformance submodule moves to `contract-v1.10.1`. The runner keeps the idempotency key in the
@@ -393,6 +408,31 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Fixed
 
+- Error construction redacts the API key from server-controlled error-facing text: API error type and message,
+  validation field errors, `Allow`, `Location`, content types, body excerpts, error request/Ray IDs, causes and a
+  wait error's last search. Response headers and bodies stay raw for decoding, retry timing and success metadata,
+  so short keys such as `1` or `a` don't corrupt successful responses. `redact_test.go` covers each field, causes,
+  error string/debug/JSON forms and short-key success bodies/metadata; `model_manifest_test.go` also checks that
+  `Search`, `Account` and `SearchPage` JSON omit `meta` and its request ID.
+- The transport asks for gzip with `Accept-Encoding: gzip` and decodes gzip bodies itself, using a reader that
+  decodes concatenated members and ignores trailing bytes after a complete member that don't start another member
+  (a lone `0x1f` included), while a following magic-prefixed member that is truncated/corrupt fails; net/http's
+  automatic gzip reader rejected trailing bytes as a cut body, which made GETs retry. An empty body labelled gzip
+  stays empty, so a 204 DELETE succeeds. Encodings it can't decode stay as sent so the existing
+  `UnexpectedResponseError` path names them. `compression_test.go` covers the cases, including DELETE 204.
+- `Client` tracks in-flight calls with an atomic counter. `Close` closes an owned HTTP client's idle connections
+  immediately when idle, or when the last in-flight call ends if one was running; an injected client is never
+  closed. `close_test.go` covers an owned busy client, an idle owned client and an injected client, and checks a
+  call after Close reaches no transport.
+- The conformance submodule moves to `contract-v1.11.0`; the Go suite runs the new decoding, lifecycle, base-URL,
+  close and compressed-body scenarios with the in-process, wire and socket passes.
+- The conformance runner now validates the real outcome, error and metadata expectation key sets, rejects
+  malformed required-header expectations, requires EOF after a JSON value (including request bodies), reports a
+  misspelled `stringFormsOmit` field, enforces `hasCause: false`, checks event-side `secretsAbsent` for webhook
+  vectors, keeps a failure over a later skip in the results merge, runs non-local negative controls through the
+  `httptest` pass, and self-tests the timeout fault with the SDK's own request timer. The in-process transport
+  attaches each attempt's time-to-headers limit to its request, so concurrent attempts can't overwrite it; the
+  `fuzz` task now runs `FuzzVerifyWebhookRequest` too.
 - `reply.observedRayID()` is the one source for a response's Ray ID: the usable `CF-Ray` header, else for a response of
   300 or above a non-empty string body `ray_id` without a comma. `exchange.record()`, `metaOf()` and the Cloudflare
   message use it, so every attempt and redirect keeps its body Ray ID, a 2xx body's `ray_id` is ignored, and the old

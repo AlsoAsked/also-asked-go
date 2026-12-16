@@ -36,6 +36,27 @@ func TestADeadlineThatPassedBeforeTheFirstAttemptSendsNothing(t *testing.T) {
 			},
 			"POST /search",
 		},
+		"ListSearches": {
+			func(c *Client, ctx context.Context) error { _, err := c.ListSearches(ctx, 0, 0); return err },
+			"GET /search",
+		},
+		"GetSearch": {
+			func(c *Client, ctx context.Context) error { _, err := c.GetSearch(ctx, "abc"); return err },
+			"GET /search/abc",
+		},
+		"DeleteSearch": {
+			func(c *Client, ctx context.Context) error { _, err := c.DeleteSearch(ctx, "abc"); return err },
+			"DELETE /search/abc",
+		},
+		"IterateSearches": {
+			func(c *Client, ctx context.Context) error {
+				for _, err := range c.IterateSearches(ctx, 0, 0) {
+					return err
+				}
+				return nil
+			},
+			"GET /search",
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -61,17 +82,46 @@ func TestADeadlineThatPassedBeforeTheFirstAttemptSendsNothing(t *testing.T) {
 }
 
 // TestACancelledContextBeforeTheFirstAttemptSendsNothing checks that a context
-// that was cancelled before the call returns its own error, with no request.
+// cancelled before every call returns its own error, with no request.
 func TestACancelledContextBeforeTheFirstAttemptSendsNothing(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		t.Helper()
-		stack := &fakeStack{}
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		_, err := newUnitClient(t, stack).GetAccount(ctx)
-		if !errors.Is(err, context.Canceled) || len(stack.seen()) != 0 || strings.Contains(err.Error(), "last attempt") {
-			t.Errorf("err = %v, %d requests", err, len(stack.seen()))
-		}
-	})
+	cases := map[string]func(*Client, context.Context) error{
+		"GetAccount":   func(c *Client, ctx context.Context) error { _, err := c.GetAccount(ctx); return err },
+		"ListSearches": func(c *Client, ctx context.Context) error { _, err := c.ListSearches(ctx, 0, 0); return err },
+		"GetSearch":    func(c *Client, ctx context.Context) error { _, err := c.GetSearch(ctx, "abc"); return err },
+		"DeleteSearch": func(c *Client, ctx context.Context) error { _, err := c.DeleteSearch(ctx, "abc"); return err },
+		"PerformSearch": func(c *Client, ctx context.Context) error {
+			_, err := c.PerformSearch(ctx, []string{"a"}, nil)
+			return err
+		},
+		"StartSearch": func(c *Client, ctx context.Context) error {
+			_, err := c.StartSearch(ctx, []string{"a"}, nil)
+			return err
+		},
+		"WaitForSearch": func(c *Client, ctx context.Context) error {
+			_, err := c.WaitForSearch(ctx, "abc")
+			return err
+		},
+		"IterateSearches": func(c *Client, ctx context.Context) error {
+			for _, err := range c.IterateSearches(ctx, 0, 0) {
+				return err
+			}
+			return nil
+		},
+	}
+	for name, call := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				t.Helper()
+				stack := &fakeStack{}
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+				err := call(newUnitClient(t, stack), ctx)
+				if !errors.Is(err, context.Canceled) || len(stack.seen()) != 0 || strings.Contains(err.Error(), "last attempt") {
+					t.Errorf("err = %v, %d requests", err, len(stack.seen()))
+				}
+			})
+		})
+	}
 }

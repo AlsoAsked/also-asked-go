@@ -243,7 +243,7 @@ func checkerFailure(key string, wanted any, actual jsonObject, secrets []string)
 	case "match":
 		return checkMatch(actual["value"], wanted)
 	default:
-		return ""
+		return "unknown expectation key " + key
 	}
 }
 

@@ -126,7 +126,7 @@ func TestARealRequestTimeoutEndsTheAttempt(t *testing.T) {
 	t.Cleanup(server.Close)
 	var limits []time.Duration
 	s := fastBackoff()
-	s.onAttempt = func(d time.Duration) { limits = append(limits, d) }
+	s.onAttempt = func(_ *http.Request, d time.Duration) { limits = append(limits, d) }
 	_, err := newLoopbackClient(t, server, WithRequestTimeout(80*time.Millisecond), WithMaxRetries(0), withSeams(s)).
 		GetAccount(t.Context())
 	timeout, ok := errors.AsType[*APITimeoutError](err)
@@ -176,7 +176,7 @@ func TestAKeyedPostSendsItsBodyAndKeyOnTheWire(t *testing.T) {
 	if err != nil || search.ID == "" {
 		t.Fatalf("search = %+v, err = %v", search, err)
 	}
-	if body.String() != `{"terms":["a <b> & c"],"depth":0,"async":true}` || seen.Get("Idempotency-Key") != "key-1" ||
+	if !sameJSON(body.String(), `{"terms":["a <b> & c"],"depth":0,"async":true}`) || seen.Get("Idempotency-Key") != "key-1" ||
 		seen.Get("Content-Type") != "application/json" || seen.Get("Content-Length") != strconv.Itoa(body.Len()) {
 		t.Errorf("body = %s, headers = %v", body.String(), seen)
 	}

@@ -42,8 +42,8 @@ func loadModelManifest(t *testing.T) modelManifest {
 }
 
 // TestPublicModelsMatchTheModelManifest checks that every model in
-// spec/models.json has the matching public struct fields, and that the six
-// core models serialize with the manifest's wire names.
+// spec/models.json has the matching public struct fields, and that every model
+// serializes with the manifest's wire names where the manifest gives them.
 func TestPublicModelsMatchTheModelManifest(t *testing.T) {
 	t.Parallel()
 	manifest := loadModelManifest(t)
@@ -63,23 +63,31 @@ func TestPublicModelsMatchTheModelManifest(t *testing.T) {
 	if len(types) != len(manifest.Models) {
 		t.Fatalf("the test covers %d models; the manifest lists %d", len(types), len(manifest.Models))
 	}
-	core := map[string]bool{
-		"Search": true, "SearchSummary": true, "SearchPage": true,
-		"Query": true, "Result": true, "Account": true,
-	}
 	for name, model := range manifest.Models {
 		typ, ok := types[name]
 		if !ok {
 			t.Fatalf("no model type for manifest model %s", name)
 		}
-		checkModelFields(t, name, typ, model, core[name])
+		checkModelFields(t, name, typ, model)
 	}
 }
 
-func checkModelFields(t *testing.T, name string, typ reflect.Type, model manifestModel, core bool) {
+// headerModelTags are the JSON tags of the models that are assembled from
+// headers rather than body fields; the manifest's wire names are header names.
+var headerModelTags = map[string]map[string]string{
+	"RateLimit": {
+		"Limit": "limit", "Remaining": "remaining", "ResetAt": "reset_at",
+	},
+	"ResponseMeta": {
+		"RequestID": "request_id", "RayID": "ray_id", "Credits": "credits", "RateLimit": "rate_limit",
+		"IdempotencyKey": "idempotency_key", "Replayed": "replayed",
+	},
+}
+
+func checkModelFields(t *testing.T, name string, typ reflect.Type, model manifestModel) {
 	t.Helper()
 	actual := publicModelFields(typ)
-	expectedNames, expectedTags := manifestFields(model)
+	expectedNames, expectedTags := manifestFields(name, model)
 	actualNames := make([]string, 0, len(actual))
 	for field := range actual {
 		actualNames = append(actualNames, field)
@@ -88,25 +96,40 @@ func checkModelFields(t *testing.T, name string, typ reflect.Type, model manifes
 	if !slices.Equal(actualNames, expectedNames) {
 		t.Errorf("%s fields = %v; manifest gives %v", name, actualNames, expectedNames)
 	}
-	if !core {
-		return
-	}
 	for field, want := range expectedTags {
 		if got := actual[field]; got != want {
 			t.Errorf("%s.%s json tag = %q; manifest wire is %q", name, field, got, want)
 		}
 	}
+	for field := range actual {
+		if _, expected := expectedTags[field]; !expected {
+			t.Errorf("%s.%s has no expected JSON tag", name, field)
+		}
+	}
 }
 
-func manifestFields(model manifestModel) (names []string, tags map[string]string) {
+func manifestFields(name string, model manifestModel) (names []string, tags map[string]string) {
 	names = make([]string, 0, len(model.Fields))
 	tags = make(map[string]string, len(model.Fields))
 	for _, field := range model.Fields {
 		goField := exportedGoName(field.Concept)
 		names = append(names, goField)
-		if wire, ok := field.Wire.(string); ok {
+		if headerTags, headerModel := headerModelTags[name]; headerModel {
+			tags[goField] = headerTags[goField]
+			continue
+		}
+		switch wire := field.Wire.(type) {
+		case string:
+			if wire == "*" {
+				wire = field.Concept
+			}
 			tags[goField] = wire
-		} else if field.Concept == "coordinates" {
+		case nil:
+			if field.Concept == "format" {
+				tags[goField] = "format"
+			}
+		}
+		if field.Concept == "coordinates" {
 			tags[goField] = "coordinates"
 		}
 	}
@@ -157,6 +180,9 @@ func TestModelDecodersMatchManifestDefaults(t *testing.T) {
 		"Account":       account,
 		"FieldError":    &fieldErrors[0],
 		"WebhookEvent":  event,
+		"Coordinates":   &Coordinates{},
+		"RateLimit":     &RateLimit{},
+		"ResponseMeta":  &ResponseMeta{},
 	}
 	for name, instance := range defaults {
 		value := reflect.ValueOf(instance).Elem()
@@ -233,5 +259,29 @@ func exportedGoName(concept string) string {
 		return strings.ToUpper(base[:1]) + base[1:] + "ID"
 	default:
 		return strings.ToUpper(concept[:1]) + concept[1:]
+	}
+}
+
+// TestModelJSONExcludesMeta checks that a returned model's JSON omits meta and
+// its request ID.
+func TestModelJSONExcludesMeta(t *testing.T) {
+	t.Parallel()
+	meta := &ResponseMeta{RequestID: "req_meta_secret", RayID: "ray_meta_secret"}
+	values := map[string]any{
+		"Search":     &Search{ID: "s1", Meta: meta},
+		"Account":    &Account{ID: "a1", Meta: meta},
+		"SearchPage": &SearchPage{Results: []SearchSummary{{ID: "s1"}}, Meta: meta},
+	}
+	for name, value := range values {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		text := string(encoded)
+		for _, forbidden := range []string{"meta", "requestId", "req_meta_secret", "ray_meta_secret", "request_id"} {
+			if strings.Contains(text, forbidden) {
+				t.Errorf("%s JSON = %s, which holds %q", name, text, forbidden)
+			}
+		}
 	}
 }

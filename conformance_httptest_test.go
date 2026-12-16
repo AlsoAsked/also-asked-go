@@ -233,14 +233,23 @@ func TestConformanceThroughAnHTTPTestServer(t *testing.T) { //nolint:paralleltes
 	host := newHTTPTestHost(t, m)
 	for _, item := range m.items() { //nolint:paralleltest // See above.
 		entry := item.entry
-		if entry.hasTag("wire-only") || entry.hasTag("in-process") || entry.hasTag("local") || entry.hasTag("negative-control") {
+		if entry.hasTag("wire-only") || entry.hasTag("in-process") || entry.hasTag("local") {
 			continue
 		}
 		if _, skipped := skips[item.key()]; skipped {
 			continue
 		}
 		t.Run(item.key(), func(t *testing.T) {
-			if result := runScenarioPass(t, item, "socket", host); result.status == "failed" {
+			result := runScenarioPass(t, item, "socket", host)
+			if entry.hasTag("negative-control") {
+				if result.status != "failed" {
+					t.Errorf("the negative control passed, but must fail on the socket pass: %s", result.status)
+				} else if !controlPattern(entry.controlKey).MatchString(result.reason) {
+					t.Errorf("the negative control's reason must open with %q: %s", entry.controlKey, result.reason)
+				}
+				return
+			}
+			if result.status == "failed" {
 				t.Error(result.reason)
 			}
 		})

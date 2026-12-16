@@ -90,21 +90,54 @@ func (s *conformanceState) record(key string, result runResult) {
 		entry = &resultEntry{status: "passed"}
 		s.results[key] = entry
 	}
-	if result.status == "failed" && entry.status != "failed" {
-		entry.status, entry.reason = "failed", result.reason
-	}
-	if result.status == "skipped" {
-		entry.status, entry.reason = "skipped", result.reason
-	}
-	entry.passes = append(entry.passes, result.passes...)
-	for pass, reason := range result.notApplicable {
-		if entry.notApplicable == nil {
-			entry.notApplicable = map[string]string{}
+	entry.merge(result)
+}
+
+// merge folds one pass's result into an entry. A failure is never overwritten
+// by a later pass, and a skip never hides an earlier failure.
+func (e *resultEntry) merge(result runResult) {
+	switch result.status {
+	case "failed":
+		if e.status != "failed" {
+			e.status, e.reason = "failed", result.reason
 		}
-		entry.notApplicable[pass] = reason
+	case "skipped":
+		if e.status != "failed" {
+			e.status, e.reason = "skipped", result.reason
+		}
+	}
+	e.passes = append(e.passes, result.passes...)
+	for pass, reason := range result.notApplicable {
+		if e.notApplicable == nil {
+			e.notApplicable = map[string]string{}
+		}
+		e.notApplicable[pass] = reason
 	}
 	if result.trace != nil {
-		entry.trace = result.trace
+		e.trace = result.trace
+	}
+}
+
+// TestResultMergeKeepsAFailureOverALaterSkipAndPass checks the result merge
+// ordering: once a pass fails, neither a skip nor a pass hides it.
+func TestResultMergeKeepsAFailureOverALaterSkipAndPass(t *testing.T) {
+	t.Parallel()
+	entry := &resultEntry{status: "passed"}
+	entry.merge(runResult{status: "passed", passes: []string{"in-process"}})
+	entry.merge(runResult{status: "failed", passes: []string{"socket"}, reason: "first failure"})
+	entry.merge(runResult{status: "skipped", passes: []string{"socket"}, reason: "later skip"})
+	if entry.status != "failed" || entry.reason != "first failure" {
+		t.Errorf("after failure and skip: %+v", entry)
+	}
+	entry.merge(runResult{status: "passed", passes: []string{"wire"}})
+	if entry.status != "failed" {
+		t.Errorf("a later pass overwrote the failure: %+v", entry)
+	}
+	skipped := &resultEntry{status: "passed"}
+	skipped.merge(runResult{status: "skipped", reason: "skip first"})
+	skipped.merge(runResult{status: "failed", reason: "failure second"})
+	if skipped.status != "failed" || skipped.reason != "failure second" {
+		t.Errorf("a failure after a skip: %+v", skipped)
 	}
 }
 

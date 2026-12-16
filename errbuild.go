@@ -20,7 +20,8 @@ var provesNoSearch = map[int]map[string]bool{
 // requestErrors builds every error a request can end with, from the exchange
 // and the response it ended on.
 type requestErrors struct {
-	now func() time.Time
+	now    func() time.Time
+	apiKey func() string
 }
 
 // answerFields are the response metadata an error carries.
@@ -221,18 +222,18 @@ func (e *requestErrors) responseError(r *reply, ex *exchange) (*requestIdentity,
 	if typed.kind == "not_found" {
 		known = ""
 	}
-	message += trailingHint(c, r, typed.object, retryAfter) + known + requestSuffix(identity, e.now())
+	message = e.redact(message + trailingHint(c, r, typed.object, retryAfter) + known + requestSuffix(identity, e.now()))
 	if state := ex.searchState(); state != nil {
 		state.rememberResponse(meta, identity, retryAfter)
 	}
 	f := fieldsOf(meta, retryAfter, identity.requestIDs)
 	apiErr := &APIError{
-		Type:           typed.kind,
+		Type:           e.redact(typed.kind),
 		StatusCode:     r.status,
-		RequestID:      f.requestID,
-		RayID:          f.rayID,
-		RequestIDs:     identity.requestIDs,
-		RayIDs:         identity.rayIDs,
+		RequestID:      e.redact(f.requestID),
+		RayID:          e.redact(f.rayID),
+		RequestIDs:     e.redactValues(identity.requestIDs),
+		RayIDs:         e.redactValues(identity.rayIDs),
 		Attempts:       ex.attemptNumber,
 		RetryAfter:     f.retryAfter,
 		RateLimit:      f.rateLimit,
@@ -243,15 +244,17 @@ func (e *requestErrors) responseError(r *reply, ex *exchange) (*requestIdentity,
 		message:        message,
 	}
 	if !typed.hasKind {
-		apiErr.ContentType, _ = r.singleValue("Content-Type")
-		apiErr.BodyExcerpt = bodyExcerpt(r.body)
+		contentType, _ := r.singleValue("Content-Type")
+		apiErr.ContentType = e.redact(contentType)
+		apiErr.BodyExcerpt = e.redact(bodyExcerpt(r.body))
 	}
 	if r.status != http.StatusTooManyRequests {
 		switch typed.kind {
 		case "method_not_allowed":
-			apiErr.Allow, _ = r.singleValue("Allow")
+			allow, _ := r.singleValue("Allow")
+			apiErr.Allow = e.redact(allow)
 		case "validation":
-			apiErr.FieldErrors = decodeFieldErrors(typed.object["errors"])
+			apiErr.FieldErrors = e.redactFieldErrors(decodeFieldErrors(typed.object["errors"]))
 		}
 	}
 	return identity, apiErr
@@ -291,15 +294,16 @@ func (e *requestErrors) unexpected(r *reply, ex *exchange, resendKey string, ide
 	} else {
 		message = decodeFailureMessage(r.status, resendKey, r.undecodedEncoding(), suffix)
 	}
+	message = e.redact(message)
 	retryAfter := e.retryAfter(r)
 	f := fieldsOf(metaOf(r, spec.idempotencyKey, ex.replayedFor(r)), retryAfter, identity.requestIDs)
 	err := &UnexpectedResponseError{
 		StatusCode:     r.status,
-		BodyExcerpt:    bodyExcerpt(r.body),
-		RequestID:      f.requestID,
-		RayID:          f.rayID,
-		RequestIDs:     identity.requestIDs,
-		RayIDs:         identity.rayIDs,
+		BodyExcerpt:    e.redact(bodyExcerpt(r.body)),
+		RequestID:      e.redact(f.requestID),
+		RayID:          e.redact(f.rayID),
+		RequestIDs:     e.redactValues(identity.requestIDs),
+		RayIDs:         e.redactValues(identity.rayIDs),
 		Attempts:       ex.attemptNumber,
 		RetryAfter:     f.retryAfter,
 		RateLimit:      f.rateLimit,
@@ -308,9 +312,11 @@ func (e *requestErrors) unexpected(r *reply, ex *exchange, resendKey string, ide
 		SearchID:       ex.searchID(),
 		message:        message,
 	}
-	err.ContentType, _ = r.singleValue("Content-Type")
+	contentType, _ := r.singleValue("Content-Type")
+	err.ContentType = e.redact(contentType)
 	if r.isRedirect() {
-		err.Location, _ = r.singleValue("Location")
+		location, _ := r.singleValue("Location")
+		err.Location = e.redact(location)
 	}
 	return err
 }
@@ -355,10 +361,10 @@ func (e *requestErrors) deadline(ex *exchange, r *reply, byCtx bool) error {
 		suffix = notSentSuffix(ex.identity())
 	}
 	return &APITimeoutError{APIConnectionError: APIConnectionError{
-		RequestID:      f.requestID,
-		RayID:          f.rayID,
-		RequestIDs:     append([]string(nil), ex.requestIDs...),
-		RayIDs:         append([]string(nil), ex.rayIDs...),
+		RequestID:      e.redact(f.requestID),
+		RayID:          e.redact(f.rayID),
+		RequestIDs:     e.redactValues(ex.requestIDs),
+		RayIDs:         e.redactValues(ex.rayIDs),
 		Attempts:       ex.attemptNumber,
 		RetryAfter:     f.retryAfter,
 		RateLimit:      f.rateLimit,
@@ -367,7 +373,7 @@ func (e *requestErrors) deadline(ex *exchange, r *reply, byCtx bool) error {
 		SearchID:       ex.searchID(),
 		Retryable:      true,
 		cause:          cause,
-		message:        deadlineMessage(suffix),
+		message:        e.redact(deadlineMessage(suffix)),
 	}}
 }
 
@@ -434,10 +440,10 @@ func (e *requestErrors) connectionError(ex *exchange, s *sent) error {
 	meta, retryAfter := e.answer(ex, nil, spec.idempotencyKey)
 	f := fieldsOf(meta, retryAfter, ex.requestIDs)
 	conn := APIConnectionError{
-		RequestID:      f.requestID,
-		RayID:          f.rayID,
-		RequestIDs:     append([]string(nil), ex.requestIDs...),
-		RayIDs:         append([]string(nil), ex.rayIDs...),
+		RequestID:      e.redact(f.requestID),
+		RayID:          e.redact(f.rayID),
+		RequestIDs:     e.redactValues(ex.requestIDs),
+		RayIDs:         e.redactValues(ex.rayIDs),
 		Attempts:       ex.attemptNumber,
 		RetryAfter:     f.retryAfter,
 		RateLimit:      f.rateLimit,
@@ -446,7 +452,7 @@ func (e *requestErrors) connectionError(ex *exchange, s *sent) error {
 		SearchID:       ex.searchID(),
 		Retryable:      !ex.searchKnown(),
 		cause:          s.err,
-		message:        connectionMessage(s.timedOut, ex.knownSentence()+requestSuffix(ex.identity(), e.now())),
+		message:        e.redact(connectionMessage(s.timedOut, ex.knownSentence()+requestSuffix(ex.identity(), e.now()))),
 	}
 	if s.timedOut {
 		return &APITimeoutError{APIConnectionError: conn}
@@ -473,19 +479,19 @@ func (e *requestErrors) outcomeUnknown(
 	}
 	conflict := last != nil && last.status == http.StatusConflict &&
 		last.parsedBody().kind == "idempotency_key_in_progress"
-	message := outcomeUnknownMessage(
+	message := e.redact(outcomeUnknownMessage(
 		pending.key, state.firstSentAt, conflict, ex.attemptNumber,
 		requestSuffix(identity, e.now()),
-	)
+	))
 	return &SearchOutcomeUnknownError{
 		IdempotencyKey: pending.key,
 		SearchInputs:   state.inputs,
 		FirstSentAt:    state.firstSentAt.UTC(),
 		RetryBefore:    state.firstSentAt.Add(idempotencyKeyRetention).UTC(),
-		RequestID:      f.requestID,
-		RayID:          f.rayID,
-		RequestIDs:     identity.requestIDs,
-		RayIDs:         identity.rayIDs,
+		RequestID:      e.redact(f.requestID),
+		RayID:          e.redact(f.rayID),
+		RequestIDs:     e.redactValues(identity.requestIDs),
+		RayIDs:         e.redactValues(identity.rayIDs),
 		Attempts:       ex.attemptNumber,
 		RetryAfter:     f.retryAfter,
 		RateLimit:      f.rateLimit,
@@ -515,14 +521,14 @@ func (e *requestErrors) waitTimeoutError(
 	f := fieldsOf(meta, retryAfter, requestIDs)
 	return &SearchWaitTimeoutError{
 		SearchID:       searchID,
-		LastSearch:     last,
+		LastSearch:     e.redactSearchError(last),
 		IdempotencyKey: key,
-		RequestID:      f.requestID,
-		RayID:          f.rayID,
+		RequestID:      e.redact(f.requestID),
+		RayID:          e.redact(f.rayID),
 		RetryAfter:     f.retryAfter,
 		RateLimit:      f.rateLimit,
 		Credits:        f.credits,
-		message:        waitTimeoutMessage(searchID, suffix),
+		message:        e.redact(waitTimeoutMessage(searchID, suffix)),
 		ctxErr:         ctxErr,
 	}
 }
@@ -536,11 +542,11 @@ func (e *requestErrors) deletedError(
 	return &SearchDeletedError{
 		SearchID:       searchID,
 		IdempotencyKey: key,
-		RequestID:      f.requestID,
-		RayID:          f.rayID,
+		RequestID:      e.redact(f.requestID),
+		RayID:          e.redact(f.rayID),
 		RetryAfter:     f.retryAfter,
 		RateLimit:      f.rateLimit,
 		Credits:        f.credits,
-		message:        deletedMessage(searchID, whileWaiting, requestSuffix(identity, e.now())),
+		message:        e.redact(deletedMessage(searchID, whileWaiting, requestSuffix(identity, e.now()))),
 	}
 }

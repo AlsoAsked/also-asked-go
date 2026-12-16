@@ -28,6 +28,7 @@ type Client struct {
 	errs     *requestErrors
 	loop     *retryLoop
 	closed   atomic.Bool
+	active   atomic.Int64
 }
 
 // NewClient returns a client for apiKey. The key's prefix picks the API:
@@ -53,7 +54,7 @@ func NewClient(apiKey string, opts ...ClientOption) (*Client, error) {
 // clientFromConfig builds the client around validated configuration.
 func clientFromConfig(cfg *config) *Client {
 	client, owns := newHTTPClient(cfg.httpClient)
-	errs := &requestErrors{now: cfg.seams.now}
+	errs := &requestErrors{now: cfg.seams.now, apiKey: cfg.apiKey}
 	return &Client{
 		cfg:      cfg,
 		http:     client,
@@ -126,13 +127,27 @@ func (c *Client) Environment() Environment {
 // Close releases the idle connections of the HTTP client the SDK created. It
 // never closes a client passed with [WithHTTPClient]. Calling it is optional.
 // After Close, every call returns a [*ConfigurationError] that says the client
-// is closed, and sends nothing, with an injected client too.
+// is closed, and sends nothing, with an injected client too. A call already in
+// progress finishes; when the last in-flight call ends, Close closes the owned
+// client's idle connections.
 func (c *Client) Close() error {
 	c.closed.Store(true)
-	if c.ownsHTTP {
+	if c.ownsHTTP && c.active.Load() == 0 {
 		c.http.CloseIdleConnections()
 	}
 	return nil
+}
+
+// beginCall records an in-flight call and returns the function that ends it.
+// When Close was called while a call was in progress, ending the last one
+// closes the owned client's idle connections.
+func (c *Client) beginCall() func() {
+	c.active.Add(1)
+	return func() {
+		if c.active.Add(-1) == 0 && c.closed.Load() && c.ownsHTTP {
+			c.http.CloseIdleConnections()
+		}
+	}
 }
 
 // ensureOpen returns the closed client's error, so a call after Close sends
@@ -179,6 +194,8 @@ func (c *Client) GetAccount(ctx context.Context, opts ...RequestOption) (*Accoun
 	if err := c.ensureOpen(); err != nil {
 		return nil, err
 	}
+	done := c.beginCall()
+	defer done()
 	out, err := c.loop.request(ctx, c.newSpec(ctx, http.MethodGet, "/account"))
 	if err != nil {
 		return nil, err
@@ -198,6 +215,8 @@ func (c *Client) ListSearches(ctx context.Context, page, count int, opts ...Requ
 	if err := c.ensureOpen(); err != nil {
 		return nil, err
 	}
+	done := c.beginCall()
+	defer done()
 	spec := c.newSpec(ctx, http.MethodGet, "/search")
 	var query string
 	if page != 0 {
@@ -294,6 +313,8 @@ func (c *Client) GetSearch(ctx context.Context, searchID string, opts ...Request
 	if err := c.ensureOpen(); err != nil {
 		return nil, err
 	}
+	done := c.beginCall()
+	defer done()
 	if err := validateSearchID(searchID); err != nil {
 		return nil, err
 	}
@@ -314,6 +335,8 @@ func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...Requ
 	if err := c.ensureOpen(); err != nil {
 		return nil, err
 	}
+	done := c.beginCall()
+	defer done()
 	if err := validateSearchID(searchID); err != nil {
 		return nil, err
 	}
@@ -449,6 +472,8 @@ func (c *Client) performOrStart(
 	if err := c.ensureOpen(); err != nil {
 		return nil, err
 	}
+	done := c.beginCall()
+	defer done()
 	if options == nil {
 		options = &SearchOptions{}
 	}
@@ -512,6 +537,8 @@ func (c *Client) WaitForSearch(ctx context.Context, searchID string, opts ...Wai
 	if err := c.ensureOpen(); err != nil {
 		return nil, err
 	}
+	done := c.beginCall()
+	defer done()
 	if err := validateSearchID(searchID); err != nil {
 		return nil, err
 	}

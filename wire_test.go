@@ -14,9 +14,11 @@ func TestLenientIntegersReadWhatTheAsHelpersRead(t *testing.T) {
 		n  int64
 		ok bool
 	}{
-		`52`: {52, true}, `52.0`: {52, true}, `-3`: {-3, true}, `1e2`: {100, true}, `0`: {0, true}, `-0`: {0, true},
+		`52`: {52, true}, `52.0`: {52, true}, `1.1e2`: {110, true}, `-3`: {-3, true}, `1e2`: {100, true},
+		`0`: {0, true}, `-0`: {0, true}, `0.0e999`: {0, true},
 		`9223372036854775807`: {9223372036854775807, true}, `9007199254740993`: {9007199254740993, true},
-		`9223372036854775808`: {0, false}, `1e999`: {0, false}, `52.5`: {0, false}, `"52"`: {0, false},
+		`9223372036854775807.0`: {9223372036854775807, true},
+		`9223372036854775808`:   {0, false}, `1e999`: {0, false}, `52.5`: {0, false}, `"52"`: {0, false},
 		`null`: {0, false}, `true`: {0, false}, `[52]`: {0, false}, `{}`: {0, false},
 	}
 	for text, want := range cases {
@@ -24,6 +26,152 @@ func TestLenientIntegersReadWhatTheAsHelpersRead(t *testing.T) {
 		if err := got.UnmarshalJSON([]byte(text)); err != nil || got.n != want.n || got.ok != want.ok {
 			t.Errorf("%s: got %+v, %v; want %+v", text, got, err, want)
 		}
+	}
+}
+
+// TestLenientInt32IntegersUseTheDeclaredRange checks that int32 fields
+// accept integral numbers in int32 only, written as integers, decimals or
+// exponents alike.
+func TestLenientInt32IntegersUseTheDeclaredRange(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		n  int64
+		ok bool
+	}{
+		`52`: {52, true}, `52.0`: {52, true}, `1.1e2`: {110, true},
+		`2147483647`: {2147483647, true}, `-2147483648`: {-2147483648, true},
+		`2147483648`: {0, false}, `-2147483649`: {0, false}, `9223372036854775808`: {0, false},
+		`52.5`: {0, false}, `"52"`: {0, false}, `true`: {0, false}, `null`: {0, false},
+	}
+	for text, want := range cases {
+		var got lenInt32
+		if err := got.UnmarshalJSON([]byte(text)); err != nil || got.n != want.n || got.ok != want.ok {
+			t.Errorf("%s: got %+v, %v; want %+v", text, got, err, want)
+		}
+	}
+}
+
+// TestWrongTypedResponseScalarsDecodeLikeMissing checks the shared scalar
+// rule: a wrong-typed scalar, a fractional integer, or an out-of-range number
+// decodes like a missing field; integral JSON numbers in an integer field and
+// finite numbers in coordinates decode normally; and id still fails when it
+// is missing, null or not a string.
+func TestWrongTypedResponseScalarsDecodeLikeMissing(t *testing.T) {
+	t.Parallel()
+	depth := func(body string) *int {
+		t.Helper()
+		search, err := readSearch([]byte(body), nil)
+		if err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		return search.Depth
+	}
+	for _, form := range []string{"52", "52.0", "1.1e2"} {
+		got := depth(`{"id":"a","depth":` + form + `}`)
+		if got == nil {
+			t.Errorf("depth %s decoded like missing", form)
+			continue
+		}
+		want := map[string]int{"52": 52, "52.0": 52, "1.1e2": 110}[form]
+		if *got != want {
+			t.Errorf("depth %s = %d, want %d", form, *got, want)
+		}
+	}
+	for name, form := range map[string]string{
+		"fraction": "52.5", "out of int64": "9223372036854775808", "out of int32": "2147483648",
+		"string": `"52"`, "bool": "true", "null": "null", "list": "[52]", "object": "{}",
+	} {
+		if got := depth(`{"id":"a","depth":` + form + `}`); got != nil {
+			t.Errorf("depth with %s = %d, want missing", name, *got)
+		}
+	}
+	if got := depth(`{"id":"a","depth":-2147483648}`); got == nil || *got != -2147483648 {
+		t.Errorf("depth min int32 = %v", got)
+	}
+	if got := depth(`{"id":"a","depth":2147483647}`); got == nil || *got != 2147483647 {
+		t.Errorf("depth max int32 = %v", got)
+	}
+	// Positions are int32 integers too; an unusable item counts as missing (0)
+	// without dropping the rest of the list.
+	search, err := readSearch([]byte(`{"id":"a","queries":[{"results":[{"position":[52,52.0,1.1e2,52.5,2147483648,"3",true,null]}]}]}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotPosition := search.Queries[0].Results[0].Position
+	wantPosition := []int{52, 52, 110, 0, 0, 0, 0, 0}
+	if len(gotPosition) != len(wantPosition) {
+		t.Fatalf("position = %v, want %v", gotPosition, wantPosition)
+	}
+	for i := range wantPosition {
+		if gotPosition[i] != wantPosition[i] {
+			t.Errorf("position = %v, want %v", gotPosition, wantPosition)
+		}
+	}
+	// Account integer fields: integral numbers and finite numbers, then
+	// fractions, overflow and wrong types as missing (0).
+	for form, want := range map[string]int64{
+		"52": 52, "52.0": 52, "1.1e2": 110, "-9223372036854775808": -9223372036854775808,
+	} {
+		account, err := readAccount([]byte(`{"id":"acc","credits":`+form+`}`), nil)
+		if err != nil || account.Credits != want {
+			t.Errorf("credits %s = %+v, err = %v", form, account, err)
+		}
+	}
+	for name, form := range map[string]string{
+		"fraction": "52.5", "out of int64": "9223372036854775808", "string": `"52"`, "bool": "true", "null": "null",
+	} {
+		account, err := readAccount([]byte(`{"id":"acc","credits":`+form+`}`), nil)
+		if err != nil || account.Credits != 0 {
+			t.Errorf("credits with %s = %+v, err = %v", name, account, err)
+		}
+	}
+	// Coordinates accept finite JSON numbers; a wrong-typed or non-finite half
+	// means no coordinates.
+	for body, want := range map[string]*Coordinates{
+		`{"id":"a","latitude":52,"longitude":52.0}`:    {Latitude: 52, Longitude: 52},
+		`{"id":"a","latitude":1.1e2,"longitude":-2.5}`: {Latitude: 110, Longitude: -2.5},
+		`{"id":"a","latitude":52,"longitude":"0"}`:     nil,
+		`{"id":"a","latitude":true,"longitude":0}`:     nil,
+		`{"id":"a","latitude":null,"longitude":0}`:     nil,
+		`{"id":"a","latitude":1e999,"longitude":0}`:    nil,
+	} {
+		search, err := readSearch([]byte(body), nil)
+		if err != nil {
+			t.Errorf("%s: %v", body, err)
+			continue
+		}
+		if want == nil {
+			if search.Coordinates != nil {
+				t.Errorf("%s: coordinates = %+v, want nil", body, search.Coordinates)
+			}
+		} else if search.Coordinates == nil || *search.Coordinates != *want {
+			t.Errorf("%s: coordinates = %+v, want %+v", body, search.Coordinates, want)
+		}
+	}
+	// id still fails if it is missing, null or not a string.
+	for _, body := range []string{`{}`, `{"id":null}`, `{"id":5}`, `{"id":true}`, `{"id":["a"]}`} {
+		if _, err := readSearch([]byte(body), nil); !errors.Is(err, errDecode) {
+			t.Errorf("%s decoded: err = %v", body, err)
+		}
+	}
+	for _, body := range []string{`{}`, `{"id":null}`, `{"id":5}`} {
+		if _, err := readAccount([]byte(body), nil); !errors.Is(err, errDecode) {
+			t.Errorf("account %s decoded: err = %v", body, err)
+		}
+	}
+	// Wrong-typed non-integer scalars default like missing fields.
+	search, err = readSearch([]byte(`{"id":"a","language":5,"region":[],"status":{},"deleted":"yes","cached":"no",`+
+		`"created_at":false,"cached_at":123,"queries":5}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if search.Language != nil || search.Region != nil || search.Status != nil || search.Deleted ||
+		search.Cached != nil || !search.CreatedAt.Equal(epoch()) || search.CachedAt != nil || len(search.Queries) != 0 {
+		t.Errorf("wrong-typed scalars did not decode as missing: %+v", search)
+	}
+	account, err := readAccount([]byte(`{"id":"acc","name":5,"email":[],"plan_type":true,"credits":"5"}`), nil)
+	if err != nil || account.Name != "" || account.Email != "" || account.PlanType != "" || account.Credits != 0 {
+		t.Errorf("wrong-typed account scalars = %+v, err = %v", account, err)
 	}
 }
 

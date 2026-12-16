@@ -64,8 +64,10 @@ type scriptedTransport struct {
 	laneByKey  map[string]int
 	laneStart  map[int]time.Time
 	origin     time.Time
-	// limit is the time-to-headers limit the SDK reported for its latest attempt.
-	limit time.Duration
+	// limits holds the time-to-headers limit the SDK reported for each
+	// attempt, keyed by the request's context so concurrent attempts keep
+	// their own limits.
+	limits map[context.Context]time.Duration
 }
 
 // newScriptedTransport builds the transport of a scenario run. origin is
@@ -79,6 +81,7 @@ func newScriptedTransport(scenario jsonObject, basePath, apiKey string, origin t
 	transport := &scriptedTransport{
 		apiKey: apiKey, basePath: basePath, start: start, serverOffset: secondsOf(offset),
 		laneByKey: map[string]int{}, laneStart: map[int]time.Time{}, origin: origin,
+		limits: map[context.Context]time.Duration{},
 	}
 	var dateOffset time.Duration
 	for _, item := range asList(scenario["exchanges"]) {
@@ -98,10 +101,10 @@ func newScriptedTransport(scenario jsonObject, basePath, apiKey string, origin t
 }
 
 // setLimit records the time-to-headers limit of the attempt that is
-// starting.
-func (s *scriptedTransport) setLimit(limit time.Duration) {
+// starting, attached to its request context.
+func (s *scriptedTransport) setLimit(req *http.Request, limit time.Duration) {
 	s.mu.Lock()
-	s.limit = limit
+	s.limits[req.Context()] = limit
 	s.mu.Unlock()
 }
 
@@ -265,7 +268,8 @@ func (s *scriptedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	if exchange.lane != 0 {
 		laneOrigin = s.laneStart[exchange.lane]
 	}
-	limit := s.limit
+	limit := s.limits[req.Context()]
+	delete(s.limits, req.Context())
 	s.mu.Unlock()
 
 	problems := s.check(exchange, req, path, body, now.Sub(laneOrigin), limit)
@@ -464,12 +468,24 @@ func checkUUID4Header(header http.Header, name string) string {
 	return checkUUID4Value(name, values[0])
 }
 
-// headerProblem checks one required header's single value.
+// headerProblem checks one required header's single value. A malformed
+// expectation fails rather than constraining nothing.
 func (s *scriptedTransport) headerProblem(_ *scriptedExchange, name, actual string, wanted any) []string {
 	if text, ok := wanted.(string); ok {
 		return s.literalHeaderProblem(name, actual, text)
 	}
 	object := asObject(wanted)
+	if object == nil {
+		return []string{fmt.Sprintf("header %s expectation %s isn't a string, $ref, mediaType or pattern", name, show(wanted))}
+	}
+	for key := range object {
+		if key != "$ref" && key != "mediaType" && key != "pattern" {
+			return []string{fmt.Sprintf("header %s expectation has unknown key %s", name, key)}
+		}
+	}
+	if len(object) != 1 {
+		return []string{fmt.Sprintf("header %s expectation %s has no single $ref, mediaType or pattern", name, show(object))}
+	}
 	switch {
 	case has(object, "$ref"):
 		return s.boundHeaderProblem(name, actual, asString(object["$ref"]))

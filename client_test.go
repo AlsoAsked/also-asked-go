@@ -141,7 +141,7 @@ func TestPerformSearchPollsOnTheSchedule(t *testing.T) {
 		if len(seen) != 3 || seen[1].at.Sub(start) != 5*time.Second || seen[2].at.Sub(start) != 15*time.Second {
 			t.Fatalf("requests = %+v", seen)
 		}
-		if bodyOf(seen[0]) != `{"terms":["coffee","tea"],"async":true}` {
+		if !sameJSON(seen[0].body, `{"terms":["coffee","tea"],"async":true}`) {
 			t.Errorf("body = %s", seen[0].body)
 		}
 		key := seen[0].header.Get("Idempotency-Key")
@@ -171,7 +171,7 @@ func TestPerformSearchSendsOneTermSynchronouslyWithItsOptions(t *testing.T) {
 		stack := &fakeStack{script: []reply0{jsonReply(http.StatusOK, doneSearchBody, "Idempotent-Replayed", " True ")}}
 		var limits []time.Duration
 		s := zeroJitter()
-		s.onAttempt = func(d time.Duration) { limits = append(limits, d) }
+		s.onAttempt = func(_ *http.Request, d time.Duration) { limits = append(limits, d) }
 		options := &SearchOptions{
 			Language: LanguageEn, Region: RegionGB, Depth: new(3), Fresh: new(false), NotifyWebhooks: new(true),
 			Coordinates: &Coordinates{Latitude: 51.5, Longitude: -0.12}, IdempotencyKey: "my-key-1",
@@ -184,10 +184,10 @@ func TestPerformSearchSendsOneTermSynchronouslyWithItsOptions(t *testing.T) {
 		want := `{"terms":["coffee"],"language":"en","region":"gb","depth":3,"fresh":false,"notify_webhooks":true,` +
 			`"latitude":51.5,"longitude":-0.12,"async":false}`
 		req := stack.seen()[0]
-		if bodyOf(req) != want || req.header.Get("Idempotency-Key") != "my-key-1" || req.header.Get("Content-Type") != "application/json" {
+		if !sameJSON(req.body, want) || req.header.Get("Idempotency-Key") != "my-key-1" || req.header.Get("Content-Type") != "application/json" {
 			t.Errorf("body = %s, headers = %v", req.body, req.header)
 		}
-		if len(limits) != 1 || limits[0] != requestTimeoutSyncPost {
+		if len(limits) != 1 || limits[0] != 130*time.Second {
 			t.Errorf("limits = %v", limits)
 		}
 		if !search.Meta.Replayed || search.Meta.IdempotencyKey != "my-key-1" {
@@ -207,7 +207,7 @@ func TestARequestTimeoutBelowTheServerWaitSendsAsync(t *testing.T) {
 		if _, err := client.PerformSearch(t.Context(), []string{"coffee"}, nil); err != nil {
 			t.Fatal(err)
 		}
-		if got := bodyOf(stack.seen()[0]); got != `{"terms":["coffee"],"async":true}` {
+		if got := stack.seen()[0].body; !sameJSON(got, `{"terms":["coffee"],"async":true}`) {
 			t.Errorf("body = %s", got)
 		}
 	})
@@ -223,13 +223,13 @@ func TestAContextDeadlineBelowTheServerWaitSendsAsyncAndLimitsTheAttempt(t *test
 		stack := &fakeStack{script: []reply0{jsonReply(http.StatusOK, doneSearchBody)}}
 		var limits []time.Duration
 		s := zeroJitter()
-		s.onAttempt = func(d time.Duration) { limits = append(limits, d) }
+		s.onAttempt = func(_ *http.Request, d time.Duration) { limits = append(limits, d) }
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
 		defer cancel()
 		if _, err := newUnitClient(t, stack, withSeams(s)).PerformSearch(ctx, []string{"coffee"}, nil); err != nil {
 			t.Fatal(err)
 		}
-		if got := bodyOf(stack.seen()[0]); got != `{"terms":["coffee"],"async":true}` || limits[0] != 30*time.Second {
+		if got := stack.seen()[0].body; !sameJSON(got, `{"terms":["coffee"],"async":true}`) || limits[0] != 30*time.Second {
 			t.Errorf("body = %s, limits = %v", got, limits)
 		}
 	})
@@ -247,8 +247,8 @@ func TestARetryAfterAnAmbiguousAttemptSendsAsyncWithTheSameKey(t *testing.T) {
 			t.Fatalf("search = %v, err = %v", search, err)
 		}
 		seen := stack.seen()
-		if len(seen) != 2 || bodyOf(seen[0]) != `{"terms":["coffee"],"async":false}` ||
-			bodyOf(seen[1]) != `{"terms":["coffee"],"async":true}` ||
+		if len(seen) != 2 || !sameJSON(seen[0].body, `{"terms":["coffee"],"async":false}`) ||
+			!sameJSON(seen[1].body, `{"terms":["coffee"],"async":true}`) ||
 			seen[0].header.Get("Idempotency-Key") != seen[1].header.Get("Idempotency-Key") {
 			t.Errorf("requests = %+v", seen)
 		}
@@ -311,7 +311,7 @@ func TestStartSearchGivesUpOnAConflictAtItsBudget(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 		// Sleeps of 1, 2, 4 and 8 seconds; the last ends at the 15-second budget.
-		if got := time.Since(start); got != startSearchConflictBudget || unknown.Attempts != 4 {
+		if got := time.Since(start); got != 15*time.Second || unknown.Attempts != 4 {
 			t.Errorf("elapsed %v, attempts %d", got, unknown.Attempts)
 		}
 		mustContain(t, err.Error(), "another request is still using the idempotency key",
@@ -436,7 +436,7 @@ func TestARequestTimeoutEndsAnAttemptAndIsRetried(t *testing.T) {
 		if _, err := newUnitClient(t, stack).GetAccount(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if got := stack.seen()[1].at.Sub(start); got != requestTimeoutOther+500*time.Millisecond {
+		if got := stack.seen()[1].at.Sub(start); got != 30*time.Second+500*time.Millisecond {
 			t.Errorf("second attempt at %v", got)
 		}
 	})
@@ -453,7 +453,7 @@ func TestAStalledBodyIsCutAtTheInactivityLimit(t *testing.T) {
 		stack := &fakeStack{script: []reply0{slow}}
 		start := time.Now()
 		_, err := newUnitClient(t, stack, WithMaxRetries(0)).GetAccount(t.Context())
-		if _, ok := errors.AsType[*APITimeoutError](err); !ok || time.Since(start) != bodyInactivityLimit {
+		if _, ok := errors.AsType[*APITimeoutError](err); !ok || time.Since(start) != 30*time.Second {
 			t.Errorf("err = %v after %v", err, time.Since(start))
 		}
 	})
@@ -610,6 +610,36 @@ func TestADeleteNotFoundOnTheFirstAttemptIsReturned(t *testing.T) {
 	})
 }
 
+// TestADeleteConfirmingGetFollowsA5xxAndA429InEitherOrder checks that a typed
+// not_found after a 5xx and a 429, in either order, is confirmed by the GET.
+func TestADeleteConfirmingGetFollowsA5xxAndA429InEitherOrder(t *testing.T) {
+	t.Parallel()
+	notFound := jsonReply(http.StatusNotFound, `{"status":"not_found","message":"No such search."}`, "X-Request-Id", "req_d")
+	serverError := jsonReply(http.StatusServiceUnavailable, `{"status":"internal_server","message":"Oops."}`)
+	rateLimited := jsonReply(http.StatusTooManyRequests, `{"status":"rate_limit_exceeded","message":"Slow."}`, "Retry-After", "1")
+	for name, first := range map[string][]reply0{
+		"5xx then 429": {serverError, rateLimited, notFound, jsonReply(http.StatusOK, `{"id":"abc","deleted":true}`)},
+		"429 then 5xx": {rateLimited, serverError, notFound, jsonReply(http.StatusOK, `{"id":"abc","deleted":true}`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				t.Helper()
+				stack := &fakeStack{script: first}
+				meta, err := newUnitClient(t, stack).DeleteSearch(t.Context(), "abc")
+				if err != nil || meta.RequestID != "req_d" {
+					t.Fatalf("meta = %+v, err = %v", meta, err)
+				}
+				seen := stack.seen()
+				if len(seen) != 4 || seen[0].method != http.MethodDelete || seen[1].method != http.MethodDelete ||
+					seen[2].method != http.MethodDelete || seen[3].method != http.MethodGet {
+					t.Errorf("requests = %+v", seen)
+				}
+			})
+		})
+	}
+}
+
 // TestWaitForSearchWithAZeroTimeoutReadsOnce checks that wait for search
 // with A zero timeout reads once.
 func TestWaitForSearchWithAZeroTimeoutReadsOnce(t *testing.T) {
@@ -671,12 +701,17 @@ func TestListSearchesSendsOnlyWhatTheCallerSet(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		var queries []string
-		for _, req := range stack.seen() {
-			queries = append(queries, req.query)
+		wantQueries := []map[string]string{
+			{}, {"page": "2"}, {"count": "5"}, {"page": "3", "count": "7"},
 		}
-		if got := queries; got[0] != "" || got[1] != "page=2" || got[2] != "count=5" || got[3] != "page=3&count=7" {
-			t.Errorf("queries = %q", got)
+		seen := stack.seen()
+		if len(seen) != len(wantQueries) {
+			t.Fatalf("%d requests, want %d", len(seen), len(wantQueries))
+		}
+		for i, req := range seen {
+			if !sameQuery(req.query, wantQueries[i]) {
+				t.Errorf("query %d = %q, want %v", i, req.query, wantQueries[i])
+			}
 		}
 	})
 }
@@ -714,7 +749,8 @@ func TestIterateSearchesSkipsRepeatsAndStopsOnAShortPage(t *testing.T) {
 		}
 		seen := stack.seen()
 		if len(ids) != 4 || ids[0] != "a" || ids[1] != "b" || ids[2] != "c" || ids[3] != "d" ||
-			len(seen) != 3 || seen[0].query != "page=1&count=2" || seen[2].query != "page=3&count=2" {
+			len(seen) != 3 || !sameQuery(seen[0].query, map[string]string{"page": "1", "count": "2"}) ||
+			!sameQuery(seen[2].query, map[string]string{"page": "3", "count": "2"}) {
 			t.Errorf("ids = %v, requests = %+v", ids, seen)
 		}
 	})
@@ -789,9 +825,21 @@ func TestACallOnAClosedClientSendsNothing(t *testing.T) {
 			return nil
 		},
 	} {
-		if _, ok := errors.AsType[*ConfigurationError](call()); !ok {
-			t.Errorf("%s doesn't return a ConfigurationError", name)
+		err := call()
+		configuration, ok := errors.AsType[*ConfigurationError](err)
+		if !ok || !strings.Contains(err.Error(), "closed") || configuration.RequestID != "" ||
+			strings.Contains(err.Error(), sandboxKey) {
+			t.Errorf("%s: err = %v", name, err)
 		}
+	}
+	// The key helper sends nothing and remains usable after Close.
+	seenKeys := map[string]bool{}
+	for range 3 {
+		key := client.NewIdempotencyKey()
+		if !uuidV4.MatchString(key) || seenKeys[key] || validateIdempotencyKey(key) != nil {
+			t.Errorf("NewIdempotencyKey after Close = %q", key)
+		}
+		seenKeys[key] = true
 	}
 	if len(stack.seen()) != 0 {
 		t.Error("a closed client sent a request")

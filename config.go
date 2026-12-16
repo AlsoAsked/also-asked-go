@@ -260,6 +260,14 @@ func validateBaseURL(baseURL string) (string, error) {
 	if hasEdgeSpace(baseURL) || hasEdgeSpace(candidate) {
 		return "", configurationError("The base URL has leading or trailing whitespace, which the SDK never trims.")
 	}
+	for _, r := range baseURL {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return "", configurationError("The base URL contains whitespace or control characters.")
+		}
+	}
+	if strings.ContainsRune(baseURL, '\\') {
+		return "", configurationError("The base URL must not contain a backslash.")
+	}
 	// The parser's own error text would repeat the URL, which may hold userinfo, so none of it is used.
 	parts, ok := splitBaseURL(candidate)
 	if _, err := url.Parse(candidate); !ok || err != nil {
@@ -306,8 +314,10 @@ func checkHost(parts rawURL) error {
 	return nil
 }
 
-// checkPath refuses a base URL without a path, with an empty segment or
-// ending in the v1 segment.
+// checkPath refuses a base URL without a path, with an empty segment, with a
+// dot segment (written or percent-encoded), or ending in the v1 segment. The
+// SDK appends paths to the base URL by concatenation, never reference
+// resolution, so a dot segment would resolve on the wire to something else.
 func checkPath(candidate, path string) error {
 	if path == "" || path[0] != '/' {
 		return configurationError("The base URL " + candidate + " has no path. Include the API version, for example " + liveBaseURL + ".")
@@ -315,6 +325,15 @@ func checkPath(candidate, path string) error {
 	segments := strings.Split(path[1:], "/")
 	if slices.Contains(segments, "") {
 		return configurationError("The base URL has an empty path segment (//).")
+	}
+	decodedPath, err := url.PathUnescape(path)
+	if err != nil {
+		return configurationError("The base URL isn't a valid URL.")
+	}
+	for _, segment := range strings.Split(decodedPath[1:], "/") {
+		if segment == "." || segment == ".." {
+			return configurationError("The base URL path must not hold dot segments (. or ..), written or percent-encoded.")
+		}
 	}
 	if segments[len(segments)-1] == "v1" {
 		return configurationError("The base URL " + candidate + " points at API v1, which this SDK doesn't support. Use /v1.1 instead, for example " + liveBaseURL + ".")

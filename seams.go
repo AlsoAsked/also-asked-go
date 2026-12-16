@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	mrand "math/rand/v2"
+	"net/http"
 	"time"
 )
 
@@ -21,9 +22,9 @@ type seams struct {
 	newKey func() string
 	// bodyInactivityLimit is the longest gap without body bytes.
 	bodyInactivityLimit time.Duration
-	// onAttempt, when not nil, is called with each attempt's time-to-headers
-	// limit before the attempt is sent.
-	onAttempt func(timeToHeaders time.Duration)
+	// onAttempt, when not nil, is called with the request and each attempt's
+	// time-to-headers limit before the attempt is sent.
+	onAttempt func(req *http.Request, timeToHeaders time.Duration)
 }
 
 // realSeams returns the seams of a production client: the wall clock, a timer

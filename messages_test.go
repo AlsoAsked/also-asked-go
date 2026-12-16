@@ -135,7 +135,8 @@ func TestUntypedResponsesGiveTheContractMessages(t *testing.T) {
 }
 
 // TestTheTypedErrorsOfEveryStatusRetryAsTheContractSays checks which typed
-// responses are marked retryable.
+// responses are marked retryable and that the retry loop actually retries the
+// retryable one and stops at the others.
 func TestTheTypedErrorsOfEveryStatusRetryAsTheContractSays(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -158,11 +159,19 @@ func TestTheTypedErrorsOfEveryStatusRetryAsTheContractSays(t *testing.T) {
 			{500, "internal_server", ErrServer, true},
 		}
 		for _, tc := range cases {
-			stack := &fakeStack{script: []reply0{jsonReply(tc.status, `{"status":"`+tc.kind+`","message":"M."}`)}}
-			_, err := newUnitClient(t, stack, WithMaxRetries(0)).GetAccount(t.Context())
+			reply := jsonReply(tc.status, `{"status":"`+tc.kind+`","message":"M."}`)
+			script := []reply0{reply}
+			attempts := 1
+			if tc.retryable {
+				script = []reply0{reply, reply}
+				attempts = 2
+			}
+			stack := &fakeStack{script: script}
+			_, err := newUnitClient(t, stack, WithMaxRetries(attempts-1)).GetAccount(t.Context())
 			apiErr, ok := errors.AsType[*APIError](err)
-			if !ok || !errors.Is(err, tc.sentinel) || apiErr.Retryable != tc.retryable || apiErr.Type != tc.kind {
-				t.Errorf("%s: err = %+v", tc.kind, err)
+			if !ok || !errors.Is(err, tc.sentinel) || apiErr.Retryable != tc.retryable || apiErr.Type != tc.kind ||
+				apiErr.Attempts != attempts || len(stack.seen()) != attempts {
+				t.Errorf("%s: err = %+v, %d requests, want %d attempts", tc.kind, err, len(stack.seen()), attempts)
 			}
 		}
 	})
