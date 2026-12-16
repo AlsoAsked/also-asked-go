@@ -31,16 +31,6 @@ type reply struct {
 	typed     *typedBody
 }
 
-// typedBody is an error body read leniently: its string status and its object.
-type typedBody struct {
-	// kind is the body's status when it is a string.
-	kind string
-	// hasKind is true when status is a string.
-	hasKind bool
-	// object is the body when it is a JSON object, else nil.
-	object map[string]any
-}
-
 // parsedBody returns the response body as an error body, parsed once.
 func (r *reply) parsedBody() *typedBody {
 	if r.typed == nil {
@@ -120,15 +110,11 @@ func (r *reply) observedRayID() string {
 	if r.status < http.StatusMultipleChoices {
 		return ""
 	}
-	object := r.parsedBody().object
-	if object == nil {
+	body := r.parsedBody()
+	if !body.isObject || !body.hasRayID {
 		return ""
 	}
-	value, ok := object["ray_id"].(string)
-	if !ok {
-		return ""
-	}
-	return usableIdentifier(value)
+	return usableIdentifier(body.rayID)
 }
 
 // undecodedEncoding returns the Content-Encoding of a 2xx that the HTTP stack

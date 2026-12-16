@@ -170,7 +170,7 @@ func TestModelDecodersMatchManifestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fieldErrors := decodeFieldErrors([]any{map[string]any{}})
+	fieldErrors := decodeFieldErrors(wireFieldErrors{{}})
 	defaults := map[string]any{
 		"Search":        search,
 		"SearchSummary": &pageWithResult.Results[0],

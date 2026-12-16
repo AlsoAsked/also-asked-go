@@ -4,11 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"math"
-	"regexp"
 	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -16,152 +13,36 @@ import (
 // errDecode is a complete body that doesn't decode to the model the call needs.
 var errDecode = errors.New("alsoasked: the body doesn't decode")
 
-var rfc3339Timestamp = regexp.MustCompile(
-	`^([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?(?:[Zz]|([+-])([0-9]{2}):([0-9]{2}))$`,
-)
-
-// jsonObject is a decoded JSON object.
-type jsonObject = map[string]any
-
-const maxOffsetMinutes = 24 * 60
-
-// The bodies of the models are decoded by the typed wire structs of wire.go.
-// The generic tree below is for what is small or has no fixed shape: an error
-// body, a webhook body in the v1 format, which is normalised on a tree.
-
-// parseJSON parses a body's JSON into a tree, keeping numbers as
-// [json.Number]. A body that starts with a byte order mark isn't JSON text, and
-// neither is one with invalid UTF-8.
-func parseJSON(body []byte) (any, error) {
+// decodeJSONBody decodes one complete JSON body into value. A body that is
+// empty, isn't UTF-8 or isn't one complete JSON value is a decode error.
+func decodeJSONBody(body []byte, value any) error {
 	if len(body) == 0 {
-		return nil, errors.Join(errDecode, errors.New("empty body"))
+		return errors.Join(errDecode, errors.New("empty body"))
 	}
 	if !utf8.Valid(body) {
-		return nil, errors.Join(errDecode, errors.New("body isn't UTF-8"))
+		return errors.Join(errDecode, errors.New("body isn't UTF-8"))
 	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, errors.Join(errDecode, err)
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.Join(errDecode, errors.New("data after the JSON value"))
-	}
-	return value, nil
-}
-
-// readTypedBody reads the status of an error body, when it is a string, and
-// the decoded object.
-func readTypedBody(body []byte) *typedBody {
-	value, err := parseJSON(body)
-	if err != nil {
-		return &typedBody{}
-	}
-	object, ok := value.(jsonObject)
-	if !ok {
-		return &typedBody{}
-	}
-	kind, hasKind := object["status"].(string)
-	return &typedBody{kind: kind, hasKind: hasKind, object: object}
-}
-
-func asText(v any) string {
-	if s, ok := v.(string); ok {
-		return s
-	}
-	return ""
-}
-
-func asOptionalText(v any) *string {
-	if s, ok := v.(string); ok {
-		return &s
+	if err := json.Unmarshal(body, value); err != nil {
+		return errors.Join(errDecode, err)
 	}
 	return nil
 }
 
-func asBool(v any) (value, ok bool) {
-	value, ok = v.(bool)
-	return value, ok
+// isJSONObject reports whether the first byte after JSON whitespace opens an
+// object.
+func isJSONObject(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	return len(trimmed) > 0 && trimmed[0] == '{'
 }
 
-// asObject returns v as an object, or nil when it isn't one.
-func asObject(v any) jsonObject {
-	if object, ok := v.(jsonObject); ok {
-		return object
-	}
-	return nil
-}
-
-// asInteger reads a JSON number that holds an integer, `52` and `52.0` alike.
-func asInteger(v any) (int64, bool) {
-	number, ok := v.(json.Number)
-	if !ok {
-		return 0, false
-	}
-	return integerLiteral([]byte(number))
-}
-
-func asFloat(v any) (float64, bool) {
-	number, ok := v.(json.Number)
-	if !ok {
-		return 0, false
-	}
-	f, err := strconv.ParseFloat(number.String(), 64)
-	if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
-		return 0, false
-	}
-	return f, true
-}
-
-func asList(v any) []any {
-	if list, ok := v.([]any); ok {
-		return list
-	}
-	return nil
-}
-
-// parseTimestampText reads a wire timestamp: only an RFC 3339 date-time with Z
-// or a numeric offset that names a real date and time, converted to UTC with
-// its fraction truncated to nanoseconds.
+// parseTimestampText reads a wire timestamp with the standard RFC 3339 parser,
+// converted to UTC.
 func parseTimestampText(text string) (time.Time, bool) {
-	m := rfc3339Timestamp.FindStringSubmatch(text)
-	if m == nil {
+	parsed, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil {
 		return time.Time{}, false
 	}
-	year, _ := strconv.Atoi(m[1])
-	month, _ := strconv.Atoi(m[2])
-	day, _ := strconv.Atoi(m[3])
-	hour, _ := strconv.Atoi(m[4])
-	minute, _ := strconv.Atoi(m[5])
-	second, _ := strconv.Atoi(m[6])
-	fraction := m[7]
-	if len(fraction) > 9 {
-		fraction = fraction[:9]
-	}
-	nanos, _ := strconv.Atoi(fraction + strings.Repeat("0", 9-len(fraction)))
-	offset, offsetMinutes := 0, 0
-	if m[8] != "" {
-		hours, _ := strconv.Atoi(m[9])
-		offsetMinutes, _ = strconv.Atoi(m[10])
-		offset = hours*60 + offsetMinutes
-		if m[8] == "-" {
-			offset = -offset
-		}
-	}
-	if year < 1 || month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59 ||
-		offsetMinutes > 59 || offset >= maxOffsetMinutes || offset <= -maxOffsetMinutes {
-		return time.Time{}, false
-	}
-	t := time.Date(year, time.Month(month), day, hour, minute, second, nanos, time.UTC)
-	if t.Day() != day || int(t.Month()) != month {
-		return time.Time{}, false
-	}
-	utc := t.Add(-time.Duration(offset) * time.Minute)
-	if utc.Year() < 1 || utc.Year() > 9999 {
-		return time.Time{}, false
-	}
-	return utc, true
+	return parsed.UTC(), true
 }
 
 // epoch is what a missing or unusable timestamp decodes to.
@@ -184,13 +65,153 @@ type searchCommon struct {
 	cachedAt    *time.Time
 }
 
-// decodeFieldErrors decodes a validation error's errors array.
-func decodeFieldErrors(wire any) []FieldError {
-	items := asList(wire)
-	out := make([]FieldError, len(items))
+// errorStatus is a body's status field: a string for a typed API error, or a
+// number for Cloudflare's own error body.
+type errorStatus struct {
+	text     string
+	isString bool
+	isNumber bool
+}
+
+// UnmarshalJSON reads the status and never fails.
+func (s *errorStatus) UnmarshalJSON(b []byte) error {
+	s.text, s.isString, s.isNumber = "", false, false
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	if trimmed[0] == '"' {
+		if text, ok := unmarshalString(trimmed); ok {
+			s.text, s.isString = text, true
+		}
+		return nil
+	}
+	if trimmed[0] == '-' || (trimmed[0] >= '0' && trimmed[0] <= '9') {
+		s.isNumber = true
+	}
+	return nil
+}
+
+// errorCode is an error body's error_code, a string or a number in Cloudflare
+// bodies.
+type errorCode struct {
+	text string
+	ok   bool
+}
+
+// UnmarshalJSON reads the code and never fails.
+func (c *errorCode) UnmarshalJSON(b []byte) error {
+	c.text, c.ok = "", false
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	if trimmed[0] == '"' {
+		if text, ok := unmarshalString(trimmed); ok {
+			c.text, c.ok = text, true
+		}
+		return nil
+	}
+	if trimmed[0] == '-' || (trimmed[0] >= '0' && trimmed[0] <= '9') {
+		var number json.Number
+		if json.Unmarshal(trimmed, &number) == nil {
+			text := number.String()
+			if n, err := strconv.ParseInt(text, 10, 64); err == nil {
+				c.text, c.ok = strconv.FormatInt(n, 10), true
+			} else if f, err := strconv.ParseFloat(text, 64); err == nil &&
+				!math.IsInf(f, 0) && !math.IsNaN(f) {
+				c.text, c.ok = strconv.FormatFloat(f, 'f', -1, 64), true
+			}
+		}
+	}
+	return nil
+}
+
+// wireFieldError is one entry of a validation error's errors array.
+type wireFieldError struct {
+	Field   optText `json:"field"`
+	Message optText `json:"message"`
+}
+
+// wireFieldErrors decodes an errors array leniently: a wrong-typed list is
+// empty and a wrong-typed item is its default.
+type wireFieldErrors []wireFieldError
+
+// UnmarshalJSON reads the array and never fails.
+func (l *wireFieldErrors) UnmarshalJSON(b []byte) error {
+	*l = nil
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil
+	}
+	var items []json.RawMessage
+	_ = json.Unmarshal(trimmed, &items)
+	out := make(wireFieldErrors, len(items))
 	for i, item := range items {
-		data := asObject(item)
-		out[i] = FieldError{Field: asOptionalText(data["field"]), Message: asText(data["message"])}
+		item = bytes.TrimSpace(item)
+		if len(item) > 0 && item[0] == '{' {
+			_ = json.Unmarshal(item, &out[i])
+		}
+	}
+	*l = out
+	return nil
+}
+
+// wireErrorBody is the typed error body: its status, message, field errors,
+// Cloudflare error code and body Ray ID.
+type wireErrorBody struct {
+	Status    errorStatus     `json:"status"`
+	Message   optText         `json:"message"`
+	Errors    wireFieldErrors `json:"errors"`
+	ErrorCode errorCode       `json:"error_code"`
+	RayID     optText         `json:"ray_id"`
+}
+
+// typedBody is an error body read leniently, parsed once.
+type typedBody struct {
+	isObject     bool
+	kind         string
+	hasKind      bool
+	statusNumber bool
+	message      string
+	hasMessage   bool
+	errorCode    string
+	hasErrorCode bool
+	rayID        string
+	hasRayID     bool
+	fieldErrors  wireFieldErrors
+}
+
+// readTypedBody reads an error body. Anything that isn't a JSON object is an
+// empty body.
+func readTypedBody(body []byte) *typedBody {
+	if !isJSONObject(body) {
+		return &typedBody{}
+	}
+	var wire wireErrorBody
+	if err := decodeJSONBody(body, &wire); err != nil {
+		return &typedBody{}
+	}
+	return &typedBody{
+		isObject:     true,
+		kind:         wire.Status.text,
+		hasKind:      wire.Status.isString,
+		statusNumber: wire.Status.isNumber,
+		message:      wire.Message.s,
+		hasMessage:   wire.Message.ok,
+		errorCode:    wire.ErrorCode.text,
+		hasErrorCode: wire.ErrorCode.ok,
+		rayID:        wire.RayID.s,
+		hasRayID:     wire.RayID.ok,
+		fieldErrors:  wire.Errors,
+	}
+}
+
+// decodeFieldErrors maps validation field errors to the public model.
+func decodeFieldErrors(wire wireFieldErrors) []FieldError {
+	out := make([]FieldError, len(wire))
+	for i, item := range wire {
+		out[i] = FieldError{Field: item.Field.ptr(), Message: item.Message.s}
 	}
 	return out
 }

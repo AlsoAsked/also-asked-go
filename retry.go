@@ -2,6 +2,7 @@ package alsoasked
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -304,6 +305,9 @@ func (l *retryLoop) confirmedDeleted(
 		}
 		return false, nil
 	}
-	deleted, _ := asBool(confirmation.reply.parsedBody().object["deleted"])
-	return deleted, nil
+	var body struct {
+		Deleted optBool `json:"deleted"`
+	}
+	_ = json.Unmarshal(confirmation.reply.body, &body)
+	return body.Deleted.v, nil
 }

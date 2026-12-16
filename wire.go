@@ -5,79 +5,25 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"math/big"
-	"strconv"
-	"strings"
 	"time"
 )
 
-// The wire types below are what the API's JSON is decoded into, before it is
-// mapped once to the public models. They are lenient the way the contract
-// asks, and a field of the wrong type is never an error: each field has a type
-// whose UnmarshalJSON never fails, and wirescan.go reads the keys exactly.
+// The wire types below are what the API's JSON is decoded into with
+// encoding/json, before it is mapped once to the public models. Each field
+// uses a lenient type whose UnmarshalJSON never fails, so a wrong-typed field
+// decodes as if it were missing and the rest of the body still decodes.
 
-// stringLiteral reads a JSON string.
-func stringLiteral(b []byte) (string, bool) {
-	if len(b) < 2 || b[0] != '"' {
+// unmarshalString reads a JSON string.
+func unmarshalString(b []byte) (string, bool) {
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 || b[0] != '"' {
 		return "", false
-	}
-	// A string without an escape is its own text: the body is valid UTF-8
-	// and json has checked it is one JSON value.
-	if !bytes.ContainsRune(b, '\\') {
-		return string(b[1 : len(b)-1]), true
 	}
 	var text string
 	if json.Unmarshal(b, &text) != nil {
 		return "", false
 	}
 	return text, true
-}
-
-// integerLiteral reads a JSON number that holds an integer in int64,
-// 52, 52.0 and 1.1e2 alike. A fraction or a value outside int64 isn't one.
-func integerLiteral(b []byte) (int64, bool) {
-	if len(b) == 0 || (b[0] != '-' && (b[0] < '0' || b[0] > '9')) {
-		return 0, false
-	}
-	text := string(b)
-	if n, err := strconv.ParseInt(text, 10, 64); err == nil {
-		return n, true
-	}
-	if !strings.ContainsAny(text, ".eE") {
-		return 0, false
-	}
-	if len(text) > 256 {
-		return 0, false
-	}
-	// A zero mantissa is zero whatever the exponent.
-	mantissa := strings.TrimLeft(text, "-")
-	if i := strings.IndexAny(mantissa, "eE"); i >= 0 {
-		exponent := mantissa[i+1:]
-		if exponent != "" && (exponent[0] == '+' || exponent[0] == '-') {
-			exponent = exponent[1:]
-		}
-		if len(strings.TrimLeft(exponent, "0")) > 3 {
-			return 0, false
-		}
-		mantissa = mantissa[:i]
-	}
-	if strings.Trim(mantissa, "0.") == "" {
-		return 0, true
-	}
-	rat, ok := new(big.Rat).SetString(text)
-	if !ok || !rat.IsInt() || !rat.Num().IsInt64() {
-		return 0, false
-	}
-	return rat.Num().Int64(), true
-}
-
-// int32Literal reads a JSON number that holds an integer in int32.
-func int32Literal(b []byte) (int64, bool) {
-	n, ok := integerLiteral(b)
-	if !ok || n < -(1<<31) || n >= 1<<31 {
-		return 0, false
-	}
-	return n, true
 }
 
 // optText is a JSON string; anything else, null included, is not ok.
@@ -88,7 +34,7 @@ type optText struct {
 
 // UnmarshalJSON reads the string and never fails.
 func (t *optText) UnmarshalJSON(b []byte) error {
-	t.s, t.ok = stringLiteral(b)
+	t.s, t.ok = unmarshalString(b)
 	return nil
 }
 
@@ -108,13 +54,12 @@ type optBool struct {
 
 // UnmarshalJSON reads the boolean and never fails.
 func (v *optBool) UnmarshalJSON(b []byte) error {
-	switch string(b) {
+	v.v, v.ok = false, false
+	switch string(bytes.TrimSpace(b)) {
 	case "true":
 		v.v, v.ok = true, true
 	case "false":
 		v.v, v.ok = false, true
-	default:
-		v.v, v.ok = false, false
 	}
 	return nil
 }
@@ -136,41 +81,59 @@ type optFloat struct {
 // UnmarshalJSON reads the number and never fails.
 func (f *optFloat) UnmarshalJSON(b []byte) error {
 	f.f, f.ok = 0, false
-	if len(b) == 0 || (b[0] != '-' && (b[0] < '0' || b[0] > '9')) {
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 || (trimmed[0] != '-' && (trimmed[0] < '0' || trimmed[0] > '9')) {
 		return nil
 	}
-	if v, err := strconv.ParseFloat(string(b), 64); err == nil && !math.IsInf(v, 0) && !math.IsNaN(v) {
-		f.f, f.ok = v, true
+	var value float64
+	if json.Unmarshal(trimmed, &value) == nil && !math.IsInf(value, 0) && !math.IsNaN(value) {
+		f.f, f.ok = value, true
 	}
 	return nil
 }
 
-// lenInt is a JSON number that holds an integer; anything else is not ok.
+// lenInt is a JSON integer in int64; anything else is not ok.
 type lenInt struct {
 	n  int64
 	ok bool
 }
 
-// UnmarshalJSON reads the number and never fails.
+// UnmarshalJSON reads the integer and never fails.
 func (i *lenInt) UnmarshalJSON(b []byte) error {
-	i.n, i.ok = integerLiteral(b)
+	i.n, i.ok = 0, false
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 || (trimmed[0] != '-' && (trimmed[0] < '0' || trimmed[0] > '9')) {
+		return nil
+	}
+	var n int64
+	if json.Unmarshal(trimmed, &n) == nil {
+		i.n, i.ok = n, true
+	}
 	return nil
 }
 
-// lenInt32 is an int32 JSON number; anything else is not ok.
+// lenInt32 is a JSON integer in int32; anything else is not ok.
 type lenInt32 struct {
 	n  int64
 	ok bool
 }
 
-// UnmarshalJSON reads the number and never fails.
+// UnmarshalJSON reads the integer and never fails.
 func (i *lenInt32) UnmarshalJSON(b []byte) error {
-	i.n, i.ok = int32Literal(b)
+	i.n, i.ok = 0, false
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 || (trimmed[0] != '-' && (trimmed[0] < '0' || trimmed[0] > '9')) {
+		return nil
+	}
+	var n int32
+	if json.Unmarshal(trimmed, &n) == nil {
+		i.n, i.ok = int64(n), true
+	}
 	return nil
 }
 
-// lenTime is a JSON string that holds an RFC 3339 timestamp with Z or a
-// numeric offset; anything else is not ok.
+// lenTime is a JSON string that holds an RFC 3339 timestamp; anything else is
+// not ok.
 type lenTime struct {
 	t  time.Time
 	ok bool
@@ -179,7 +142,7 @@ type lenTime struct {
 // UnmarshalJSON reads the timestamp and never fails.
 func (t *lenTime) UnmarshalJSON(b []byte) error {
 	t.t, t.ok = time.Time{}, false
-	if text, ok := stringLiteral(b); ok {
+	if text, ok := unmarshalString(b); ok {
 		t.t, t.ok = parseTimestampText(text)
 	}
 	return nil
@@ -212,104 +175,239 @@ type presentText struct {
 // UnmarshalJSON records the field and never fails; it also runs for null.
 func (p *presentText) UnmarshalJSON(b []byte) error {
 	p.present = true
-	p.text, p.isString = stringLiteral(b)
+	p.text, p.isString = unmarshalString(b)
 	return nil
 }
 
-// wireResult is a result. bad is set where its own list of results, or one
-// below it, isn't a list of objects, which only a v1 webhook body refuses.
-type wireResult struct {
-	Question             optText
-	Position             []lenInt32
-	AnswerExcerpt        optText
-	AnswerHref           optText
-	AnswerPageTitle      optText
-	AiOverview           optBool
-	AiOverviewHrefs      []string
-	AiOverviewPageTitles []string
-	Results              []wireResult
+// textList is a JSON list of strings; anything else is empty, and a
+// wrong-typed item is the empty string.
+type textList []string
 
-	bad bool
+// UnmarshalJSON reads the list and never fails.
+func (l *textList) UnmarshalJSON(b []byte) error {
+	*l = nil
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil
+	}
+	var items []json.RawMessage
+	_ = json.Unmarshal(trimmed, &items)
+	out := make(textList, len(items))
+	for i, item := range items {
+		if text, ok := unmarshalString(item); ok {
+			out[i] = text
+		}
+	}
+	*l = out
+	return nil
+}
+
+// stringsOrEmpty returns the list, empty where it was nil.
+func (l textList) stringsOrEmpty() []string {
+	if l == nil {
+		return []string{}
+	}
+	return []string(l)
+}
+
+// int32List is a JSON list of int32 integers; anything else is empty, and a
+// wrong-typed item is the zero integer.
+type int32List []lenInt32
+
+// UnmarshalJSON reads the list and never fails.
+func (l *int32List) UnmarshalJSON(b []byte) error {
+	*l = nil
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil
+	}
+	var items []json.RawMessage
+	_ = json.Unmarshal(trimmed, &items)
+	out := make(int32List, len(items))
+	for i, item := range items {
+		_ = out[i].UnmarshalJSON(item)
+	}
+	*l = out
+	return nil
+}
+
+// resultList is a JSON list of results. bad is set where one item isn't an
+// object or a nested results field isn't a list of objects, which only a v1
+// webhook body refuses.
+type resultList struct {
+	items []wireResult
+	bad   bool
+}
+
+// UnmarshalJSON reads the list and never fails.
+func (l *resultList) UnmarshalJSON(b []byte) error {
+	l.items, l.bad = nil, false
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return nil
+	}
+	if trimmed[0] != '[' {
+		l.bad = true
+		return nil
+	}
+	var items []json.RawMessage
+	_ = json.Unmarshal(trimmed, &items)
+	l.items = make([]wireResult, len(items))
+	for i, item := range items {
+		item = bytes.TrimSpace(item)
+		if len(item) == 0 || item[0] != '{' {
+			l.bad = true
+			continue
+		}
+		if err := json.Unmarshal(item, &l.items[i]); err != nil {
+			l.bad = true
+		}
+		l.bad = l.bad || l.items[i].Results.bad
+	}
+	return nil
+}
+
+// wireResult is a result.
+type wireResult struct {
+	Question             optText    `json:"question"`
+	Position             int32List  `json:"position"`
+	AnswerExcerpt        optText    `json:"answer_excerpt"`
+	AnswerHref           optText    `json:"answer_href"`
+	AnswerPageTitle      optText    `json:"answer_page_title"`
+	AiOverview           optBool    `json:"ai_overview"`
+	AiOverviewHrefs      textList   `json:"ai_overview_hrefs"`
+	AiOverviewPageTitles textList   `json:"ai_overview_page_titles"`
+	Results              resultList `json:"results"`
 }
 
 type wireQuery struct {
-	Term             optText
-	Status           optText
-	LanguageFallback optBool
-	RegionFallback   optBool
-	Results          []wireResult
+	Term             optText    `json:"term"`
+	Status           optText    `json:"status"`
+	LanguageFallback optBool    `json:"language_fallback"`
+	RegionFallback   optBool    `json:"region_fallback"`
+	Results          resultList `json:"results"`
+}
 
-	// raws is the JSON text of each result of Results, for a v1 body to
-	// find the copies in.
-	raws [][]byte
-	bad  bool
+// queryList is the queries field: sent is true when the wire sent a non-null
+// value of any type, and bad records a queries or results value that can't be
+// normalised for a v1 body.
+type queryList struct {
+	items []wireQuery
+	sent  bool
+	bad   bool
+}
+
+// UnmarshalJSON reads the list and never fails.
+func (l *queryList) UnmarshalJSON(b []byte) error {
+	l.items, l.sent, l.bad = nil, true, false
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		l.sent = false
+		return nil
+	}
+	if trimmed[0] != '[' {
+		l.bad = true
+		return nil
+	}
+	var raw []json.RawMessage
+	_ = json.Unmarshal(trimmed, &raw)
+	l.items = make([]wireQuery, len(raw))
+	for i, item := range raw {
+		item = bytes.TrimSpace(item)
+		if len(item) == 0 || item[0] != '{' {
+			l.bad = true
+			continue
+		}
+		if err := json.Unmarshal(item, &l.items[i]); err != nil {
+			l.bad = true
+		}
+		l.bad = l.bad || l.items[i].Results.bad
+	}
+	return nil
 }
 
 // wireSearchBase is what a search and a search history item share.
 type wireSearchBase struct {
-	ID        optText
-	Language  optText
-	Region    optText
-	Latitude  optFloat
-	Longitude optFloat
-	Status    optText
-	Deleted   optBool
-	Depth     lenInt32
-	Cached    optBool
-	CreatedAt lenTime
-	UpdatedAt lenTime
-	CachedAt  lenTime
+	ID        optText  `json:"id"`
+	Language  optText  `json:"language"`
+	Region    optText  `json:"region"`
+	Latitude  optFloat `json:"latitude"`
+	Longitude optFloat `json:"longitude"`
+	Status    optText  `json:"status"`
+	Deleted   optBool  `json:"deleted"`
+	Depth     lenInt32 `json:"depth"`
+	Cached    optBool  `json:"cached"`
+	CreatedAt lenTime  `json:"created_at"`
+	UpdatedAt lenTime  `json:"updated_at"`
+	CachedAt  lenTime  `json:"cached_at"`
 }
 
-// wireSearch is a search. QueriesSent tells a queries the API sent, whatever
-// its type, from one it left out or sent as null; bad is as for a result.
+// wireSearch is a search.
 type wireSearch struct {
 	wireSearchBase
 
-	Queries     []wireQuery
-	QueriesSent bool
-	bad         bool
+	Queries queryList `json:"queries"`
 }
 
 type wireSummary struct {
 	wireSearchBase
 
-	Terms []string
+	Terms textList `json:"terms"`
+}
+
+// summaryList is a JSON list of search history items; a non-object item is
+// skipped.
+type summaryList []wireSummary
+
+// UnmarshalJSON reads the list and never fails.
+func (l *summaryList) UnmarshalJSON(b []byte) error {
+	*l = nil
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil
+	}
+	var items []json.RawMessage
+	_ = json.Unmarshal(trimmed, &items)
+	out := make(summaryList, 0, len(items))
+	for _, item := range items {
+		item = bytes.TrimSpace(item)
+		if len(item) == 0 || item[0] != '{' {
+			continue
+		}
+		var summary wireSummary
+		if json.Unmarshal(item, &summary) == nil {
+			out = append(out, summary)
+		}
+	}
+	*l = out
+	return nil
 }
 
 type wirePage struct {
-	Results []wireSummary
-	Total   lenInt
-	Page    lenInt
+	Results summaryList `json:"results"`
+	Total   lenInt      `json:"total"`
+	Page    lenInt      `json:"page"`
 }
 
 type wireAccount struct {
-	ID             optText
-	Name           optText
-	Email          optText
-	PlanType       optText
-	Credits        lenInt
-	WebCredits     lenInt
-	APICredits     lenInt
-	CreditsResetAt lenTime
-	RegisteredAt   lenTime
+	ID             optText `json:"id"`
+	Name           optText `json:"name"`
+	Email          optText `json:"email"`
+	PlanType       optText `json:"plan_type"`
+	Credits        lenInt  `json:"credits"`
+	WebCredits     lenInt  `json:"web_credits"`
+	APICredits     lenInt  `json:"api_credits"`
+	CreditsResetAt lenTime `json:"credits_reset_at"`
+	RegisteredAt   lenTime `json:"registered_at"`
 }
 
 // wireWebhook is a webhook body: the search, and the envelope's fields.
 type wireWebhook struct {
 	wireSearch
 
-	EventID     presentText
-	EventType   optText
-	Environment optText
-}
-
-// orEmpty returns a decoded list of strings, empty where it was null or absent.
-func orEmpty(list []string) []string {
-	if list == nil {
-		return []string{}
-	}
-	return list
+	EventID     presentText `json:"event_id"`
+	EventType   optText     `json:"event_type"`
+	Environment optText     `json:"environment"`
 }
 
 func (w *wireSearchBase) common(what string) (searchCommon, error) {
@@ -355,8 +453,8 @@ func mapResult(w *wireResult, position []int, children []Result) Result {
 		AnswerHref:           w.AnswerHref.ptr(),
 		AnswerPageTitle:      w.AnswerPageTitle.ptr(),
 		AiOverview:           w.AiOverview.v,
-		AiOverviewHrefs:      orEmpty(w.AiOverviewHrefs),
-		AiOverviewPageTitles: orEmpty(w.AiOverviewPageTitles),
+		AiOverviewHrefs:      w.AiOverviewHrefs.stringsOrEmpty(),
+		AiOverviewPageTitles: w.AiOverviewPageTitles.stringsOrEmpty(),
 		Results:              children,
 	}
 }
@@ -369,7 +467,7 @@ func mapResults(wire []wireResult) []Result {
 		for j, p := range w.Position {
 			position[j] = int(p.n)
 		}
-		out[i] = mapResult(w, position, mapResults(w.Results))
+		out[i] = mapResult(w, position, mapResults(w.Results.items))
 	}
 	return out
 }
@@ -383,7 +481,7 @@ func mapQueries(wire []wireQuery) []Query {
 			Status:           QueryStatus(w.Status.s),
 			LanguageFallback: w.LanguageFallback.ptr(),
 			RegionFallback:   w.RegionFallback.ptr(),
-			Results:          mapResults(w.Results),
+			Results:          mapResults(w.Results.items),
 		}
 	}
 	return out
@@ -391,7 +489,7 @@ func mapQueries(wire []wireQuery) []Query {
 
 // search maps a decoded wire search to the public model.
 func (w *wireSearch) search(meta *ResponseMeta) (*Search, error) {
-	return w.build(meta, mapQueries(w.Queries), w.QueriesSent)
+	return w.build(meta, mapQueries(w.Queries.items), w.Queries.sent)
 }
 
 // build maps a wire search with the queries and whether the body sent them.
@@ -421,23 +519,19 @@ func (w *wireSearch) build(meta *ResponseMeta, queries []Query, queriesSent bool
 
 // readSearch decodes a search body.
 func readSearch(body []byte, meta *ResponseMeta) (*Search, error) {
-	s, err := openBody(body)
-	if err != nil {
+	var wire wireSearch
+	if err := decodeJSONBody(body, &wire); err != nil {
 		return nil, err
 	}
-	var wire wireSearch
-	s.search(&wire)
 	return wire.search(meta)
 }
 
 // readAccount decodes the account body.
 func readAccount(body []byte, meta *ResponseMeta) (*Account, error) {
-	s, err := openBody(body)
-	if err != nil {
+	var wire wireAccount
+	if err := decodeJSONBody(body, &wire); err != nil {
 		return nil, err
 	}
-	var wire wireAccount
-	s.account(&wire)
 	if !wire.ID.ok {
 		return nil, errors.Join(errDecode, errors.New("the response has no account id"))
 	}
@@ -457,12 +551,10 @@ func readAccount(body []byte, meta *ResponseMeta) (*Account, error) {
 
 // readPage decodes one page of the search history.
 func readPage(body []byte, meta *ResponseMeta) (*SearchPage, error) {
-	s, err := openBody(body)
-	if err != nil {
+	var wire wirePage
+	if err := decodeJSONBody(body, &wire); err != nil {
 		return nil, err
 	}
-	var wire wirePage
-	s.page(&wire)
 	results := make([]SearchSummary, len(wire.Results))
 	for i := range wire.Results {
 		w := &wire.Results[i]
@@ -482,7 +574,7 @@ func readPage(body []byte, meta *ResponseMeta) (*SearchPage, error) {
 			CreatedAt:   common.createdAt,
 			UpdatedAt:   common.updatedAt,
 			CachedAt:    common.cachedAt,
-			Terms:       orEmpty(w.Terms),
+			Terms:       w.Terms.stringsOrEmpty(),
 		}
 	}
 	return &SearchPage{Results: results, Total: wire.Total.n, Page: wire.Page.n, Meta: meta}, nil
@@ -491,12 +583,10 @@ func readPage(body []byte, meta *ResponseMeta) (*SearchPage, error) {
 // readWebhook decodes an authentic webhook body into its event envelope. A v1
 // body, which has no event_id, is normalised first.
 func readWebhook(raw []byte) (*WebhookEvent, error) {
-	s, err := openBody(raw)
-	if err != nil {
-		return nil, err
-	}
 	var wire wireWebhook
-	s.webhook(&wire)
+	if err := decodeJSONBody(raw, &wire); err != nil {
+		return nil, errWebhookBody
+	}
 	if !wire.ID.ok || (wire.EventID.present && !wire.EventID.isString) {
 		return nil, errWebhookBody
 	}
@@ -504,11 +594,12 @@ func readWebhook(raw []byte) (*WebhookEvent, error) {
 	var (
 		queries []Query
 		sent    bool
+		err     error
 	)
 	if v1 {
-		queries, sent, err = v1Normalised(&wire)
+		queries, sent, err = v1Normalised(&wire, raw)
 	} else {
-		queries, sent = mapQueries(wire.Queries), wire.QueriesSent
+		queries, sent = mapQueries(wire.Queries.items), wire.Queries.sent
 	}
 	if err != nil {
 		return nil, err

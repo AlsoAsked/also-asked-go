@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"reflect"
 	"testing"
 	"time"
 
@@ -39,15 +38,6 @@ func FuzzDecodeResponseBodies(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, body []byte) {
-		compareDecoders(t, "search", body,
-			func(wire any) (*Search, error) { return decodeSearch(wire, nil) },
-			func(body []byte) (*Search, error) { return readSearch(body, nil) })
-		compareDecoders(t, "page", body,
-			func(wire any) (*SearchPage, error) { return decodePage(wire, nil) },
-			func(body []byte) (*SearchPage, error) { return readPage(body, nil) })
-		compareDecoders(t, "account", body,
-			func(wire any) (*Account, error) { return decodeAccount(wire, nil) },
-			func(body []byte) (*Account, error) { return readAccount(body, nil) })
 		if search, err := readSearch(body, nil); err == nil {
 			_ = search.IsComplete()
 			_ = search.IsDeleted()
@@ -87,12 +77,11 @@ func FuzzDecodeWebhookBody(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, body []byte) {
-		want, wantErr := decodeWebhook(body)
 		event, err := readWebhook(body)
-		if (wantErr != nil) != (err != nil) || (err == nil && !reflect.DeepEqual(want, event)) {
-			t.Errorf("tree %v %+v, typed %v %+v, for %.200q", wantErr, want, err, event, body)
-		}
 		if err != nil {
+			if !errors.Is(err, errWebhookBody) && !errors.Is(err, errDecode) {
+				t.Errorf("untyped webhook body error: %v", err)
+			}
 			return
 		}
 		if event == nil {

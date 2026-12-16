@@ -15,6 +15,7 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 ### Changed
 
 - Webhook verification checks the headers and timestamp tolerance before reading the request body.
+- Responses use the standard JSON and timestamp parsers, and the HTTP stack handles compression.
 
 ### Removed
 

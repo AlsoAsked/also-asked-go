@@ -223,7 +223,7 @@ func (e *InvalidArgumentError) Error() string {
 // UnexpectedResponseError is a 3xx (redirects are never followed), or a
 // complete 2xx body that isn't JSON or doesn't decode: one that starts with a
 // UTF-8 byte order mark, has an id that is missing or isn't a JSON string, or
-// has a Content-Encoding the SDK can't decode.
+// has a Content-Encoding the HTTP stack left undecoded.
 type UnexpectedResponseError struct {
 	// StatusCode is the HTTP status.
 	StatusCode int

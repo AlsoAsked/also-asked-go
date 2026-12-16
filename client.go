@@ -5,6 +5,7 @@ import (
 	"errors"
 	"iter"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 )
@@ -191,18 +192,16 @@ func (c *Client) ListSearches(ctx context.Context, page, count int, opts ...Requ
 // options.
 func (c *Client) fetchSearches(ctx context.Context, page, count int, call callSettings) (*SearchPage, error) {
 	spec := c.newSpec(ctx, http.MethodGet, "/search", call)
-	var query string
+	query := url.Values{}
 	if page != 0 {
-		query = "?page=" + strconv.Itoa(page)
+		query.Set("page", strconv.Itoa(page))
 	}
 	if count != 0 {
-		separator := "?"
-		if query != "" {
-			separator = "&"
-		}
-		query += separator + "count=" + strconv.Itoa(count)
+		query.Set("count", strconv.Itoa(count))
 	}
-	spec.query = query
+	if encoded := query.Encode(); encoded != "" {
+		spec.query = "?" + encoded
+	}
 	out, err := c.loop.request(ctx, spec)
 	if err != nil {
 		return nil, err

@@ -2,7 +2,6 @@ package alsoasked
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -93,7 +92,7 @@ func classifyResponse(status int, typed *typedBody) classified {
 		}
 		return classified{retryable: retryable}
 	}
-	message, hasMessage := typed.object["message"].(string)
+	message, hasMessage := typed.message, typed.hasMessage
 	out := classified{typedMessage: message, hasMessage: hasMessage}
 	// Every 429 is a rate limit, whatever its type; the error's Type keeps the body's own.
 	if status == http.StatusTooManyRequests {
@@ -115,14 +114,14 @@ func classifyResponse(status int, typed *typedBody) classified {
 }
 
 // untypedMessage returns the message of a response without a usable typed body.
-func untypedMessage(r *reply, body jsonObject, retryAfter *time.Duration) string {
+func untypedMessage(r *reply, body *typedBody, retryAfter *time.Duration) string {
 	status := strconv.Itoa(r.status)
 	contentType, hasContentType := r.singleValue("Content-Type")
-	if body != nil {
-		if message, ok := body["message"].(string); ok {
-			return message
+	if body.isObject {
+		if body.hasMessage {
+			return body.message
 		}
-		if _, isNumber := body["status"].(json.Number); isNumber {
+		if body.statusNumber {
 			return cloudflareMessage(r, body, retryAfter)
 		}
 	}
@@ -142,18 +141,11 @@ func untypedMessage(r *reply, body jsonObject, retryAfter *time.Duration) string
 
 // cloudflareMessage returns the message of an RFC 9457 body from Cloudflare,
 // whose status is an integer.
-func cloudflareMessage(r *reply, body jsonObject, retryAfter *time.Duration) string {
+func cloudflareMessage(r *reply, body *typedBody, retryAfter *time.Duration) string {
 	status := strconv.Itoa(r.status)
 	code := "unknown"
-	switch v := body["error_code"].(type) {
-	case string:
-		code = v
-	case json.Number:
-		if n, ok := asInteger(v); ok {
-			code = strconv.FormatInt(n, 10)
-		} else if f, ok := asFloat(v); ok {
-			code = strconv.FormatFloat(f, 'f', -1, 64)
-		}
+	if body.hasErrorCode {
+		code = body.errorCode
 	}
 	ray := r.observedRayID()
 	if ray == "" {
@@ -168,16 +160,15 @@ func cloudflareMessage(r *reply, body jsonObject, retryAfter *time.Duration) str
 
 // statesWait reports whether the untyped message already states the wait: a
 // Cloudflare 429 with a usable Retry-After.
-func statesWait(r *reply, body jsonObject, retryAfter *time.Duration) bool {
-	if r.status != http.StatusTooManyRequests || retryAfter == nil || body == nil {
+func statesWait(r *reply, body *typedBody, retryAfter *time.Duration) bool {
+	if r.status != http.StatusTooManyRequests || retryAfter == nil || !body.isObject {
 		return false
 	}
-	_, isNumber := body["status"].(json.Number)
-	return isNumber
+	return body.statusNumber
 }
 
 // trailingHint returns the wait sentence a rate-limit message ends with.
-func trailingHint(c classified, r *reply, body jsonObject, retryAfter *time.Duration) string {
+func trailingHint(c classified, r *reply, body *typedBody, retryAfter *time.Duration) string {
 	if !c.rateLimit || (!c.hasMessage && statesWait(r, body, retryAfter)) {
 		return ""
 	}
@@ -215,14 +206,14 @@ func (e *requestErrors) responseError(r *reply, ex *exchange) (*requestIdentity,
 	c := classifyResponse(r.status, typed)
 	message := c.typedMessage
 	if !c.hasMessage {
-		message = untypedMessage(r, typed.object, retryAfter)
+		message = untypedMessage(r, typed, retryAfter)
 	}
 	// A not_found poll says the search is gone, so waiting for it would 404 again.
 	known := ex.knownSentence()
 	if typed.kind == "not_found" {
 		known = ""
 	}
-	message = e.redact(message + trailingHint(c, r, typed.object, retryAfter) + known + requestSuffix(identity, e.now()))
+	message = e.redact(message + trailingHint(c, r, typed, retryAfter) + known + requestSuffix(identity, e.now()))
 	if state := ex.searchState(); state != nil {
 		state.rememberResponse(meta, identity, retryAfter)
 	}
@@ -254,7 +245,7 @@ func (e *requestErrors) responseError(r *reply, ex *exchange) (*requestIdentity,
 			allow, _ := r.singleValue("Allow")
 			apiErr.Allow = e.redact(allow)
 		case "validation":
-			apiErr.FieldErrors = e.redactFieldErrors(decodeFieldErrors(typed.object["errors"]))
+			apiErr.FieldErrors = e.redactFieldErrors(decodeFieldErrors(typed.fieldErrors))
 		}
 	}
 	return identity, apiErr
