@@ -3,6 +3,7 @@ package alsoasked
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 )
@@ -22,6 +23,27 @@ type retryLoop struct {
 	transport *transport
 	errs      *requestErrors
 	seams     *seams
+}
+
+// logf calls the client's logger with one formatted diagnostic, when one is
+// set.
+func (l *retryLoop) logf(format string, args ...any) {
+	l.transport.cfg.log("alsoasked: " + fmt.Sprintf(format, args...))
+}
+
+// logAttempt reports the outcome of one attempt.
+func (l *retryLoop) logAttempt(spec *requestSpec, ex *exchange, s *sent) {
+	switch {
+	case s.local:
+		l.logf("%s %s attempt %d failed locally: %v", spec.method, spec.path, ex.attemptNumber, s.err)
+	case s.reply == nil:
+		l.logf("%s %s attempt %d failed: %v", spec.method, spec.path, ex.attemptNumber, s.err)
+	case s.kind == sentWhole:
+		l.logf("%s %s attempt %d responded %d", spec.method, spec.path, ex.attemptNumber, s.reply.status)
+	default:
+		l.logf("%s %s attempt %d responded %d with an incomplete body: %v",
+			spec.method, spec.path, ex.attemptNumber, s.reply.status, s.err)
+	}
 }
 
 // ctxEnd tells a deadline from a cancel by comparing the clock seam with the
@@ -72,7 +94,9 @@ func (l *retryLoop) request(ctx context.Context, spec *requestSpec) (*outcome, e
 			return nil, err
 		}
 		ex.attemptNumber++
+		l.logf("%s %s attempt %d", spec.method, spec.path, ex.attemptNumber)
 		s := l.transport.attempt(ctx, ex)
+		l.logAttempt(spec, ex, s)
 		if s.local {
 			ex.attemptNumber--
 			if pending := ex.ambiguousPost(); pending != nil {
@@ -224,6 +248,7 @@ func (l *retryLoop) retry(ctx context.Context, ex *exchange, act action, r *repl
 			return l.errs.deadline(ex, r, l.ctxEnd(ctx) == endDeadline)
 		}
 	}
+	l.logf("%s %s attempt %d retrying after response %d", spec.method, spec.path, ex.attemptNumber, r.status)
 	return nil
 }
 
@@ -250,6 +275,7 @@ func (l *retryLoop) retryConnection(ctx context.Context, ex *exchange, s *sent) 
 	if cut {
 		return l.errs.deadline(ex, partial, l.ctxEnd(ctx) == endDeadline)
 	}
+	l.logf("%s %s attempt %d retrying after no usable response", spec.method, spec.path, ex.attemptNumber)
 	return nil
 }
 

@@ -346,11 +346,13 @@ values.
 | `WithHTTPClient` | a client on a copy of `http.DefaultTransport` | Your own `*http.Client`, for its transport (TLS, proxy, connection pool). The SDK never follows a redirect, whatever the client's `CheckRedirect` says, and sets the time limits itself. |
 | `WithBaseURL` | from the key | Another server, such as a mock. `NewClientFromEnv` also reads `ALSOASKED_BASE_URL`. |
 | `WithUserAgentSuffix` | none | Text added to the `User-Agent` header. |
+| `WithLogger` | none | A `func(string)` hook the SDK calls with human-readable request attempts, retries and responses; the API key and webhook signing key never appear. |
 
 Every API call takes a `context.Context` first: its deadline, or cancelling it, bounds the whole call, retries included.
-`PerformSearch` and `WaitForSearch` also take `alsoasked.WithWaitTimeout`, 20 minutes by default. By default the SDK
-uses `net/http`'s `http.DefaultTransport`, which reads `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` and the system
-certificate pool; pass `WithHTTPClient` to change it.
+Every call also takes the per-call overrides `alsoasked.WithCallRequestTimeout`, `alsoasked.WithCallMaxRetries` and
+`alsoasked.WithCallMaxRetryWait`, and `PerformSearch` and `WaitForSearch` take `alsoasked.WithWaitTimeout` (20 minutes
+by default). By default the SDK uses `net/http`'s `http.DefaultTransport`, which reads `HTTP_PROXY`, `HTTPS_PROXY`
+and `NO_PROXY` and the system certificate pool; pass `WithHTTPClient` to change it.
 
 ## Testing
 

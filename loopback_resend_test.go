@@ -114,7 +114,6 @@ func TestGoResendsAKeyedPostOnceOnADeadKeepAliveConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = client.Close() })
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 

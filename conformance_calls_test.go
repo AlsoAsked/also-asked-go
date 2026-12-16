@@ -143,17 +143,38 @@ func searchOptionsArg(args jsonObject) (*alsoasked.SearchOptions, error) {
 	return &options, nil
 }
 
-// waitOptionsArg builds the wait options of a call.
-func waitOptionsArg(args jsonObject) ([]alsoasked.WaitOption, error) {
-	value, ok := args["waitTimeout"]
-	if !ok {
-		return nil, nil
+// callOptionsArg builds the call options of a call.
+func callOptionsArg(args jsonObject) ([]alsoasked.RequestOption, error) {
+	var options []alsoasked.RequestOption
+	if value, ok := args["waitTimeout"]; ok {
+		timeout, isDuration := durationArg(value)
+		if !isDuration {
+			return nil, fmt.Errorf("waitTimeout %s isn't a duration", show(value))
+		}
+		options = append(options, alsoasked.WithWaitTimeout(timeout))
 	}
-	timeout, isDuration := durationArg(value)
-	if !isDuration {
-		return nil, fmt.Errorf("waitTimeout %s isn't a duration", show(value))
+	if value, ok := args["requestTimeout"]; ok {
+		timeout, isDuration := durationArg(value)
+		if !isDuration {
+			return nil, fmt.Errorf("requestTimeout %s isn't a duration", show(value))
+		}
+		options = append(options, alsoasked.WithCallRequestTimeout(timeout))
 	}
-	return []alsoasked.WaitOption{alsoasked.WithWaitTimeout(timeout)}, nil
+	if value, ok := args["maxRetries"]; ok {
+		count, isInt := asInt(value)
+		if !isInt {
+			return nil, fmt.Errorf("maxRetries %s isn't an integer", show(value))
+		}
+		options = append(options, alsoasked.WithCallMaxRetries(count))
+	}
+	if value, ok := args["maxRetryWait"]; ok {
+		wait, isDuration := durationArg(value)
+		if !isDuration {
+			return nil, fmt.Errorf("maxRetryWait %s isn't a duration", show(value))
+		}
+		options = append(options, alsoasked.WithCallMaxRetryWait(wait))
+	}
+	return options, nil
 }
 
 // knownArgs lists the arguments each call accepts, so an unknown one fails
@@ -161,23 +182,25 @@ func waitOptionsArg(args jsonObject) ([]alsoasked.WaitOption, error) {
 var knownArgs = map[string][]string{
 	"op.performSearch": {
 		"terms", "waitTimeout", "idempotencyKey", "deadline", "language", "region", "depth", "fresh",
-		"notifyWebhooks", "coordinates",
+		"notifyWebhooks", "coordinates", "requestTimeout", "maxRetries", "maxRetryWait",
 	},
-	"op.startSearch":       {"terms", "idempotencyKey", "deadline", "language", "region", "depth", "fresh", "notifyWebhooks", "coordinates"},
-	"op.getAccount":        {"deadline"},
-	"op.getSearch":         {"searchId", "deadline"},
-	"op.deleteSearch":      {"searchId", "deadline"},
-	"op.listSearches":      {"page", "count", "deadline"},
-	"helper.waitForSearch": {"searchId", "waitTimeout", "deadline"},
+	"op.startSearch": {
+		"terms", "idempotencyKey", "deadline", "language", "region", "depth", "fresh", "notifyWebhooks",
+		"coordinates", "requestTimeout", "maxRetries", "maxRetryWait",
+	},
+	"op.getAccount":        {"deadline", "requestTimeout", "maxRetries", "maxRetryWait"},
+	"op.getSearch":         {"searchId", "deadline", "requestTimeout", "maxRetries", "maxRetryWait"},
+	"op.deleteSearch":      {"searchId", "deadline", "requestTimeout", "maxRetries", "maxRetryWait"},
+	"op.listSearches":      {"page", "count", "deadline", "requestTimeout", "maxRetries", "maxRetryWait"},
+	"helper.waitForSearch": {"searchId", "waitTimeout", "deadline", "requestTimeout", "maxRetries", "maxRetryWait"},
 	"helper.iterateSearches": {
-		"page", "count", "deadline",
+		"page", "count", "deadline", "requestTimeout", "maxRetries", "maxRetryWait",
 	},
 	"helper.newIdempotencyKey":     nil,
 	"helper.sampleWebhookBody":     nil,
 	"helper.signWebhookForTesting": {"vector"},
 	"helper.verifyWebhook":         {"vector"},
 	"helper.verifyWebhook.request": {"vector"},
-	"method.close":                 nil,
 }
 
 // checkArgs fails on a call or an argument the runner doesn't know.
@@ -218,63 +241,62 @@ func invoke(ctx context.Context, client *alsoasked.Client, call string, args jso
 	if err := checkArgs(call, args); err != nil {
 		return nil, err
 	}
+	options, err := callOptionsArg(args)
+	if err != nil {
+		return nil, err
+	}
 	switch call {
 	case "op.performSearch", "op.startSearch":
-		return invokeSearch(ctx, client, call, args)
+		return invokeSearch(ctx, client, call, args, options)
 	case "op.getAccount":
-		return client.GetAccount(ctx)
+		return client.GetAccount(ctx, options...)
 	case "op.getSearch":
-		return client.GetSearch(ctx, asString(args["searchId"]))
+		return client.GetSearch(ctx, asString(args["searchId"]), options...)
 	case "op.deleteSearch":
-		return client.DeleteSearch(ctx, asString(args["searchId"]))
+		return client.DeleteSearch(ctx, asString(args["searchId"]), options...)
 	case "op.listSearches":
 		page, pageErr := intArg(args, "page")
 		count, countErr := intArg(args, "count")
 		if err := errors.Join(pageErr, countErr); err != nil {
 			return nil, err
 		}
-		return client.ListSearches(ctx, page, count)
+		return client.ListSearches(ctx, page, count, options...)
 	case "helper.waitForSearch":
-		options, err := waitOptionsArg(args)
-		if err != nil {
-			return nil, err
-		}
 		return client.WaitForSearch(ctx, asString(args["searchId"]), options...)
 	case "helper.iterateSearches":
-		return invokeIterate(ctx, client, args)
+		return invokeIterate(ctx, client, args, options)
 	case "helper.newIdempotencyKey":
 		return client.NewIdempotencyKey(), nil
-	case "method.close":
-		return nil, client.Close()
 	default:
 		return invokeHelper(call, args)
 	}
 }
 
-func invokeSearch(ctx context.Context, client *alsoasked.Client, call string, args jsonObject) (any, error) {
+func invokeSearch(
+	ctx context.Context, client *alsoasked.Client, call string, args jsonObject,
+	callOptions []alsoasked.RequestOption,
+) (any, error) {
 	options, err := searchOptionsArg(args)
 	if err != nil {
 		return nil, err
 	}
 	terms := termsArg(args["terms"])
 	if call == "op.startSearch" {
-		return client.StartSearch(ctx, terms, options)
+		return client.StartSearch(ctx, terms, options, callOptions...)
 	}
-	waits, err := waitOptionsArg(args)
-	if err != nil {
-		return nil, err
-	}
-	return client.PerformSearch(ctx, terms, options, waits...)
+	return client.PerformSearch(ctx, terms, options, callOptions...)
 }
 
-func invokeIterate(ctx context.Context, client *alsoasked.Client, args jsonObject) (any, error) {
+func invokeIterate(
+	ctx context.Context, client *alsoasked.Client, args jsonObject, options []alsoasked.RequestOption,
+) (any, error) {
 	page, pageErr := intArg(args, "page")
 	count, countErr := intArg(args, "count")
 	if err := errors.Join(pageErr, countErr); err != nil {
 		return nil, err
 	}
 	var items []*alsoasked.SearchSummary
-	for item, err := range client.IterateSearches(ctx, page, count) {
+	for item, err := range client.IterateSearches(ctx, page, count, options...) {
 		if err != nil {
 			return nil, err
 		}

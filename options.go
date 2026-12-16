@@ -49,7 +49,8 @@ func WithBaseURL(baseURL string) ClientOption {
 // seconds for a synchronous POST /search, 30 seconds for everything else. A
 // value below about 100 seconds makes [Client.PerformSearch] send its POST with
 // async and poll, so even a one-term search that finishes sooner returns at the
-// next poll, 5, 15 or 35 seconds in.
+// next poll, 5, 15 or 35 seconds in. [WithCallRequestTimeout] overrides it for
+// one call.
 func WithRequestTimeout(timeout time.Duration) ClientOption {
 	return ClientOption{apply: func(s *settings) {
 		s.requestTimeout, s.requestTimeoutSet = timeout, true
@@ -60,7 +61,7 @@ func WithRequestTimeout(timeout time.Duration) ClientOption {
 // 5xx status other than 525 and 526, or a non-poll 429; 0 turns those retries
 // off, and a negative value is a [*ConfigurationError] from [NewClient].
 // idempotency_key_in_progress 409 retries and poll 429 retries don't count.
-// Default: 2.
+// Default: 2. [WithCallMaxRetries] overrides it for one call.
 func WithMaxRetries(maxRetries int) ClientOption {
 	return ClientOption{apply: func(s *settings) {
 		s.maxRetries, s.maxRetriesSet = maxRetries, true
@@ -73,6 +74,7 @@ func WithMaxRetries(maxRetries int) ClientOption {
 // retries with backoff. A negative value is a [*ConfigurationError] from
 // [NewClient]. Polls inside PerformSearch and WaitForSearch
 // wait out a Retry-After up to the wait timeout instead. Default: 60 seconds.
+// [WithCallMaxRetryWait] overrides it for one call.
 // Under the defaults a GET or DELETE request blocks for at most about 2.5
 // minutes to its last response headers, StartSearch about 2.8 minutes, and
 // PerformSearch is also bounded by its wait timeout.
@@ -104,30 +106,75 @@ func WithUserAgentSuffix(suffix string) ClientOption {
 	}}
 }
 
-// RequestOption configures one call. No options exist yet; the type is there so
-// options can be added without changing any method's signature.
+// WithLogger sets a hook for human-readable request diagnostics. The SDK calls
+// it synchronously with one string per request attempt, retry or response; a
+// message never contains the API key or a webhook signing key. Default: none.
+// The hook should not panic; the SDK doesn't catch a panic it raises.
+func WithLogger(logger func(string)) ClientOption {
+	return ClientOption{apply: func(s *settings) {
+		s.logger = logger
+	}}
+}
+
+// RequestOption configures one call: [WithCallRequestTimeout],
+// [WithCallMaxRetries], [WithCallMaxRetryWait] or [WithWaitTimeout].
 type RequestOption struct {
-	_ [0]func() // No options exist yet.
+	apply func(*callSettings)
 }
 
-// WaitOption configures the wait calls, [Client.PerformSearch] and
-// [Client.WaitForSearch]. No other method takes one.
-type WaitOption struct {
-	apply func(*waitSettings)
+// WaitOption is the option type of [WithWaitTimeout]. It is an alias of
+// [RequestOption], so every call option works on every method.
+type WaitOption = RequestOption
+
+// callSettings are what a call's options record.
+type callSettings struct {
+	requestTimeout    time.Duration
+	requestTimeoutSet bool
+	maxRetries        int
+	maxRetriesSet     bool
+	maxRetryWait      time.Duration
+	maxRetryWaitSet   bool
+	waitTimeout       time.Duration
+	waitTimeoutSet    bool
 }
 
-// waitSettings are what the wait options record.
-type waitSettings struct {
-	timeout    time.Duration
-	timeoutSet bool
-}
-
-// timeoutOr returns the wait timeout, or def when none was set.
-func (s waitSettings) timeoutOr(def time.Duration) time.Duration {
-	if s.timeoutSet {
-		return s.timeout
+// waitTimeoutOr returns the wait timeout, or def when none was set.
+func (s callSettings) waitTimeoutOr(def time.Duration) time.Duration {
+	if s.waitTimeoutSet {
+		return s.waitTimeout
 	}
 	return def
+}
+
+// WithCallRequestTimeout overrides [WithRequestTimeout] for one call: it
+// applies to every attempt, retry and poll of the call. It must be positive; a
+// zero or negative value is an [*InvalidArgumentError] naming
+// WithCallRequestTimeout, and nothing is sent. Default: the client's
+// [WithRequestTimeout] or its default.
+func WithCallRequestTimeout(timeout time.Duration) RequestOption {
+	return RequestOption{apply: func(s *callSettings) {
+		s.requestTimeout, s.requestTimeoutSet = timeout, true
+	}}
+}
+
+// WithCallMaxRetries overrides [WithMaxRetries] for one call: it applies to
+// every attempt and retry of the call. 0 turns those retries off; a negative
+// value is an [*InvalidArgumentError] naming WithCallMaxRetries, and nothing
+// is sent. Default: the client's [WithMaxRetries] or its default.
+func WithCallMaxRetries(maxRetries int) RequestOption {
+	return RequestOption{apply: func(s *callSettings) {
+		s.maxRetries, s.maxRetriesSet = maxRetries, true
+	}}
+}
+
+// WithCallMaxRetryWait overrides [WithMaxRetryWait] for one call: it applies
+// to every 429 the call waits out. 0 is valid; a negative value is an
+// [*InvalidArgumentError] naming WithCallMaxRetryWait, and nothing is sent.
+// Default: the client's [WithMaxRetryWait] or its default.
+func WithCallMaxRetryWait(wait time.Duration) RequestOption {
+	return RequestOption{apply: func(s *callSettings) {
+		s.maxRetryWait, s.maxRetryWaitSet = wait, true
+	}}
 }
 
 // WithWaitTimeout sets the overall time limit of [Client.PerformSearch] and
@@ -145,9 +192,30 @@ func (s waitSettings) timeoutOr(def time.Duration) time.Duration {
 // makes [Client.PerformSearch] send its POST with async and poll, as a
 // [WithRequestTimeout] does. Default: 20 minutes.
 func WithWaitTimeout(timeout time.Duration) WaitOption {
-	return WaitOption{apply: func(s *waitSettings) {
-		s.timeout, s.timeoutSet = timeout, true
+	return WaitOption{apply: func(s *callSettings) {
+		s.waitTimeout, s.waitTimeoutSet = timeout, true
 	}}
+}
+
+// applyCallOptions applies a call's options and validates them.
+func applyCallOptions(opts []RequestOption) (callSettings, error) {
+	var s callSettings
+	for _, opt := range opts {
+		if opt.apply != nil {
+			opt.apply(&s)
+		}
+	}
+	switch {
+	case s.requestTimeoutSet && s.requestTimeout <= 0:
+		return s, invalidArgument("WithCallRequestTimeout", "WithCallRequestTimeout must be a duration above zero.")
+	case s.maxRetriesSet && s.maxRetries < 0:
+		return s, invalidArgument("WithCallMaxRetries", "WithCallMaxRetries must be zero or more.")
+	case s.maxRetryWaitSet && s.maxRetryWait < 0:
+		return s, invalidArgument("WithCallMaxRetryWait", "WithCallMaxRetryWait must be zero or more.")
+	case s.waitTimeoutSet && s.waitTimeout < 0:
+		return s, invalidArgument("WithWaitTimeout", "WithWaitTimeout must be zero or more.")
+	}
+	return s, nil
 }
 
 // WebhookOption configures [VerifyWebhook] and [VerifyWebhookRequest].

@@ -164,9 +164,8 @@ func (e *APIError) Is(target error) bool {
 // ConfigurationError is a bad API key, an unknown key prefix, an environment
 // that doesn't match the key, a base URL or option value [NewClient] refuses,
 // a webhook signing key that is empty or whose first or last character is a
-// space or outside printable ASCII, an option the HTTP stack can't honour, or a
-// call on a client after [Client.Close]. Its message never contains a key or a
-// base URL's userinfo.
+// space or outside printable ASCII, or an option the HTTP stack can't honour.
+// Its message never contains a key or a base URL's userinfo.
 type ConfigurationError struct {
 	// RequestID is always "": no request was sent.
 	RequestID string

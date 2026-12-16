@@ -801,51 +801,6 @@ func TestIterateSearchesStopsWhenTheCallerBreaks(t *testing.T) {
 	})
 }
 
-// TestACallOnAClosedClientSendsNothing checks that A call on A closed client
-// sends nothing.
-func TestACallOnAClosedClientSendsNothing(t *testing.T) {
-	t.Parallel()
-	stack := &fakeStack{}
-	client := newUnitClient(t, stack)
-	if err := client.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for name, call := range map[string]func() error{
-		"GetAccount":    func() error { _, err := client.GetAccount(t.Context()); return err },
-		"ListSearches":  func() error { _, err := client.ListSearches(t.Context(), 0, 0); return err },
-		"GetSearch":     func() error { _, err := client.GetSearch(t.Context(), "a"); return err },
-		"DeleteSearch":  func() error { _, err := client.DeleteSearch(t.Context(), "a"); return err },
-		"PerformSearch": func() error { _, err := client.PerformSearch(t.Context(), []string{"a"}, nil); return err },
-		"StartSearch":   func() error { _, err := client.StartSearch(t.Context(), []string{"a"}, nil); return err },
-		"WaitForSearch": func() error { _, err := client.WaitForSearch(t.Context(), "a"); return err },
-		"Iterate": func() error {
-			for _, err := range client.IterateSearches(t.Context(), 0, 0) {
-				return err
-			}
-			return nil
-		},
-	} {
-		err := call()
-		configuration, ok := errors.AsType[*ConfigurationError](err)
-		if !ok || !strings.Contains(err.Error(), "closed") || configuration.RequestID != "" ||
-			strings.Contains(err.Error(), sandboxKey) {
-			t.Errorf("%s: err = %v", name, err)
-		}
-	}
-	// The key helper sends nothing and remains usable after Close.
-	seenKeys := map[string]bool{}
-	for range 3 {
-		key := client.NewIdempotencyKey()
-		if !uuidV4.MatchString(key) || seenKeys[key] || validateIdempotencyKey(key) != nil {
-			t.Errorf("NewIdempotencyKey after Close = %q", key)
-		}
-		seenKeys[key] = true
-	}
-	if len(stack.seen()) != 0 {
-		t.Error("a closed client sent a request")
-	}
-}
-
 // TestLocalValidationSendsNothing checks that local validation sends
 // nothing.
 func TestLocalValidationSendsNothing(t *testing.T) {

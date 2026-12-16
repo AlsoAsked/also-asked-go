@@ -132,7 +132,6 @@ func TestDecodeMemoryReport(t *testing.T) { //nolint:paralleltest // The measure
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = client.Close() })
 	var count int
 	peak, allocated, took := newHeapSampler().measure(func() {
 		search, getErr := client.GetSearch(t.Context(), "abc123")

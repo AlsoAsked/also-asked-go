@@ -279,9 +279,9 @@ func isConfigurationError(err error) bool {
 	return ok
 }
 
-// TestAnInjectedClientIsCopiedAndNeverClosed checks that an injected client
-// is copied and never closed.
-func TestAnInjectedClientIsCopiedAndNeverClosed(t *testing.T) {
+// TestAnInjectedClientIsCopiedAndLeftAlone checks that an injected client is
+// copied and its settings are left unchanged.
+func TestAnInjectedClientIsCopiedAndLeftAlone(t *testing.T) {
 	t.Parallel()
 	redirected := false
 	injected := &http.Client{
@@ -292,7 +292,7 @@ func TestAnInjectedClientIsCopiedAndNeverClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if client.http == injected || client.http.Timeout != 0 || client.ownsHTTP {
+	if client.http == injected || client.http.Timeout != 0 {
 		t.Errorf("client.http = %+v", client.http)
 	}
 	if got := client.http.CheckRedirect(nil, nil); !errors.Is(got, http.ErrUseLastResponse) || redirected {
@@ -302,11 +302,8 @@ func TestAnInjectedClientIsCopiedAndNeverClosed(t *testing.T) {
 		t.Error("the injected client was changed")
 	}
 	own, err := NewClient(sandboxKey)
-	if err != nil || !own.ownsHTTP || own.http.Transport == nil {
+	if err != nil || own.http.Transport == nil {
 		t.Errorf("own = %+v, err = %v", own, err)
-	}
-	if err := own.Close(); err != nil {
-		t.Error(err)
 	}
 }
 

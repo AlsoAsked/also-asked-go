@@ -22,7 +22,6 @@ func newLoopbackClient(t *testing.T, server *httptest.Server, opts ...ClientOpti
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = client.Close() })
 	return client
 }
 

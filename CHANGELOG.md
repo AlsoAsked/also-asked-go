@@ -9,3 +9,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 ### Added
 
 - Initial release.
+- `WithLogger` client option for human-readable request diagnostics.
+- Per-call `WithCallRequestTimeout`, `WithCallMaxRetries` and `WithCallMaxRetryWait` overrides.
+
+### Removed
+
+- `Client.Close`; the Go client owns no connection.

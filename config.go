@@ -23,6 +23,7 @@ type config struct {
 	maxRetryWait   time.Duration
 	userAgent      string
 	httpClient     *http.Client // nil means the SDK's own client.
+	logger         func(string)
 	seams          seams
 }
 
@@ -41,6 +42,7 @@ type settings struct {
 	maxRetryWaitSet   bool
 	userAgentSuffix   string
 	httpClient        *http.Client
+	logger            func(string)
 	seams             *seams
 }
 
@@ -88,6 +90,7 @@ func newConfigFromSettings(apiKey string, s *settings) (*config, error) {
 		maxRetryWait:   maxRetryWaitDefault,
 		userAgent:      userAgent(s.userAgentSuffix),
 		httpClient:     s.httpClient,
+		logger:         s.logger,
 		seams:          realSeams(),
 	}
 	if s.maxRetriesSet {
@@ -100,6 +103,15 @@ func newConfigFromSettings(apiKey string, s *settings) (*config, error) {
 		cfg.seams = *s.seams
 	}
 	return cfg, nil
+}
+
+// log passes a diagnostic message to the logger, redacting the API key, when
+// one is set.
+func (c *config) log(message string) {
+	if c.logger == nil {
+		return
+	}
+	c.logger(redactSecret(message, c.apiKey()))
 }
 
 func (s *settings) validateLimits() error {

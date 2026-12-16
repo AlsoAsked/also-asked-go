@@ -141,20 +141,6 @@ func validateCoordinates(coordinates *Coordinates) error {
 	return nil
 }
 
-// waitLimit applies the wait options and returns the wait timeout.
-func waitLimit(opts []WaitOption) (waitSettings, error) {
-	var s waitSettings
-	for _, opt := range opts {
-		if opt.apply != nil {
-			opt.apply(&s)
-		}
-	}
-	if s.timeoutSet && s.timeout < 0 {
-		return s, invalidArgument("WithWaitTimeout", "WithWaitTimeout must be zero or more.")
-	}
-	return s, nil
-}
-
 // decodeBody decodes a successful body, turning one that doesn't decode into
 // an UnexpectedResponseError. resendKey names the key a POST must be resent
 // with.
@@ -227,6 +213,7 @@ func (c *Client) waitTimedOut(state *searchState, searchID string, byCtx bool) e
 // comes at once or after the first gap.
 func (c *Client) wait(
 	ctx context.Context, searchID string, state *searchState, waitBound *bound, pollFirstAtOnce bool,
+	call callSettings,
 ) (*Search, error) {
 	pollIndex := 0
 	// The first GET of WaitForSearch isn't capped by the wait timeout, so a zero wait timeout still reads one search.
@@ -242,7 +229,7 @@ func (c *Client) wait(
 				return nil, err
 			}
 		}
-		spec := c.newSpec(ctx, http.MethodGet, searchPath(searchID))
+		spec := c.newSpec(ctx, http.MethodGet, searchPath(searchID), call)
 		spec.search = &searchCall{state: state, poll: true}
 		spec.idempotencyKey = state.idempotencyKey
 		spec.waitBound = waitBound

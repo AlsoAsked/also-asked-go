@@ -342,21 +342,8 @@ func (r *runner) execute() (result runResult) {
 	if r.socket {
 		wall = time.Since(realStart)
 	}
-	if client != nil {
-		_ = safeClose(client)
-	}
 	failures = append(failures, r.checkPlayed(elapsed, wall)...)
 	return r.finish(failures, elapsed)
-}
-
-// safeClose closes a client without letting a panic out.
-func safeClose(client *alsoasked.Client) (err error) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			err = &panicError{value: recovered}
-		}
-	}()
-	return client.Close()
 }
 
 // finish adds the checks of the transport and the server and builds the
