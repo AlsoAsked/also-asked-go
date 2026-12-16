@@ -53,14 +53,15 @@ func VerifyWebhook(
 
 // VerifyWebhookRequest reads r's body under the body cap ([WithMaxBodyBytes], 1
 // GiB by default) and verifies it with r's headers, as [VerifyWebhook] does.
-// Past the cap it stops reading and returns a [*WebhookBodyTooLargeError],
-// before any header check; answer it with 413. It takes the body as received,
-// so no middleware may have read or decoded it. An invalid signing key is a
-// [*ConfigurationError] and a negative WithMaxBodyBytes is an
-// [*InvalidArgumentError], both before reading the body. Any other error that
-// isn't one of the webhook errors is the body's read error, wrapped (a client
-// that disconnected, or an [*http.MaxBytesError] from your own middleware);
-// answer it with 500.
+// Header problems are found before the body is buffered, but the body is still
+// read under the cap first, so a body past the cap is a
+// [*WebhookBodyTooLargeError] even when a header is missing; answer it with
+// 413. It takes the body as received, so no middleware may have read or
+// decoded it. An invalid signing key is a [*ConfigurationError] and a negative
+// WithMaxBodyBytes is an [*InvalidArgumentError], both before reading the
+// body. Any other error that isn't one of the webhook errors is the body's
+// read error, wrapped (a client that disconnected, or an
+// [*http.MaxBytesError] from your own middleware); answer it with 500.
 func VerifyWebhookRequest(r *http.Request, signingKey string, opts ...WebhookOption) (*WebhookEvent, error) {
 	settings := applyWebhookOptions(opts)
 	if err := validateSigningKey(signingKey); err != nil {
@@ -68,6 +69,20 @@ func VerifyWebhookRequest(r *http.Request, signingKey string, opts ...WebhookOpt
 	}
 	if settings.maxBodyBytes < 0 {
 		return nil, invalidArgument("WithMaxBodyBytes", "WithMaxBodyBytes must be zero or more.")
+	}
+	timestamp, signature, headerErr := webhookHeaders(r.Header)
+	if headerErr != nil {
+		// The contract gives the body cap priority over the fixed check
+		// order, so drain the body under the cap, but don't buffer it.
+		if err := consumeCapped(r, settings.maxBodyBytes, nil); err != nil {
+			return nil, err
+		}
+		return nil, headerErr
+	}
+	if outsideTolerance(timestamp, settings) {
+		// The fixed order reports a signature mismatch before the
+		// tolerance, so check the signature while the body streams past.
+		return nil, verifyStreamed(r, signingKey, timestamp, signature, settings)
 	}
 	body, err := readCapped(r, settings.maxBodyBytes)
 	if err != nil {
@@ -91,14 +106,7 @@ func applyWebhookOptions(opts []WebhookOption) webhookSettings {
 // is refused before any read, and reading stops one byte past it.
 func readCapped(r *http.Request, limit int64) ([]byte, error) {
 	tooLarge := &WebhookBodyTooLargeError{MaxBodyBytes: limit}
-	declared := r.ContentLength
-	if declared < 0 {
-		if value, ok := headerFirstValue(r.Header, "Content-Length"); ok && allDigits(value) {
-			if n, err := strconv.ParseInt(value, 10, 64); err == nil {
-				declared = n
-			}
-		}
-	}
+	declared := declaredBodyLength(r)
 	if r.Body == nil || r.Body == http.NoBody {
 		if declared > limit {
 			return nil, tooLarge
@@ -123,28 +131,113 @@ func readCapped(r *http.Request, limit int64) ([]byte, error) {
 	return body, nil
 }
 
-// verifyBytes runs the checks of VerifyWebhook, after its signing key check, in
-// their fixed order.
-func verifyBytes(rawBody []byte, headers http.Header, signingKey string, settings webhookSettings) (*WebhookEvent, error) {
+// declaredBodyLength returns the body length a request declares, from its
+// ContentLength or its Content-Length header.
+func declaredBodyLength(r *http.Request) int64 {
+	declared := r.ContentLength
+	if declared < 0 {
+		if value, ok := headerFirstValue(r.Header, "Content-Length"); ok && allDigits(value) {
+			if n, err := strconv.ParseInt(value, 10, 64); err == nil {
+				declared = n
+			}
+		}
+	}
+	return declared
+}
+
+// consumeCapped reads a request's body under the cap and writes it to w, or
+// discards it when w is nil, without keeping it in memory.
+func consumeCapped(r *http.Request, limit int64, w io.Writer) error {
+	tooLarge := &WebhookBodyTooLargeError{MaxBodyBytes: limit}
+	declared := declaredBodyLength(r)
+	if r.Body == nil || r.Body == http.NoBody {
+		if declared > limit {
+			return tooLarge
+		}
+		return nil
+	}
+	defer r.Body.Close()
+	if declared > limit {
+		return tooLarge
+	}
+	if w == nil {
+		w = io.Discard
+	}
+	reader := io.Reader(r.Body)
+	if limit < 1<<62 {
+		reader = io.LimitReader(r.Body, limit+1)
+	}
+	read, err := io.Copy(w, reader)
+	if err != nil {
+		return fmt.Errorf("alsoasked: read the webhook body: %w", err)
+	}
+	if read > limit {
+		return tooLarge
+	}
+	return nil
+}
+
+// verifyStreamed checks the signature of a request whose timestamp is outside
+// the tolerance, streaming the body past without keeping it.
+func verifyStreamed(
+	r *http.Request, signingKey, timestamp, signature string, settings webhookSettings,
+) error {
+	mac := hmac.New(sha512.New384, []byte(signingKey))
+	if err := consumeCapped(r, settings.maxBodyBytes, mac); err != nil {
+		return err
+	}
+	mac.Write([]byte("."))
+	mac.Write([]byte(timestamp))
+	provided, _ := hex.DecodeString(signature)
+	if !hmac.Equal(mac.Sum(nil), provided) {
+		return signatureMismatchError(signingKey)
+	}
+	return &WebhookVerificationError{Reason: WebhookVerificationReasonTimestampOutsideTolerance}
+}
+
+// webhookHeaders returns the trimmed timestamp and signature, or the first
+// header error in the fixed check order.
+func webhookHeaders(headers http.Header) (timestamp, signature string, err error) {
 	timestamp, hasTimestamp := webhookHeader(headers, timestampHeader)
 	signature, hasSignature := webhookHeader(headers, signatureHeader)
 	switch {
 	case !hasTimestamp || !hasSignature:
-		return nil, &WebhookVerificationError{Reason: WebhookVerificationReasonMissingHeader}
+		return "", "", &WebhookVerificationError{Reason: WebhookVerificationReasonMissingHeader}
 	case !validTimestamp(timestamp):
-		return nil, &WebhookVerificationError{Reason: WebhookVerificationReasonInvalidTimestamp}
+		return "", "", &WebhookVerificationError{Reason: WebhookVerificationReasonInvalidTimestamp}
 	case !isHex(signature, signatureHexLength):
-		return nil, &WebhookVerificationError{Reason: WebhookVerificationReasonInvalidSignatureFormat}
+		return "", "", &WebhookVerificationError{Reason: WebhookVerificationReasonInvalidSignatureFormat}
 	}
-	if !signatureMatches(rawBody, signingKey, timestamp, signature) {
-		return nil, &WebhookVerificationError{
-			Reason:     WebhookVerificationReasonSignatureMismatch,
-			apiKeyHint: !isHex(signingKey, signatureHexLength),
-		}
+	return timestamp, signature, nil
+}
+
+// signatureMismatchError is the error for a signature that doesn't match.
+func signatureMismatchError(signingKey string) error {
+	return &WebhookVerificationError{
+		Reason:     WebhookVerificationReasonSignatureMismatch,
+		apiKeyHint: !isHex(signingKey, signatureHexLength),
 	}
+}
+
+// outsideTolerance reports whether a well-formed timestamp is more than
+// webhookTolerance away from the clock, either way.
+func outsideTolerance(timestamp string, settings webhookSettings) bool {
 	seconds, _ := strconv.ParseInt(timestamp, 10, 64)
 	age := settings.now().Sub(time.Unix(seconds, 0))
-	if age > webhookTolerance*time.Second || age < -webhookTolerance*time.Second {
+	return age > webhookTolerance*time.Second || age < -webhookTolerance*time.Second
+}
+
+// verifyBytes runs the checks of VerifyWebhook, after its signing key check, in
+// their fixed order.
+func verifyBytes(rawBody []byte, headers http.Header, signingKey string, settings webhookSettings) (*WebhookEvent, error) {
+	timestamp, signature, err := webhookHeaders(headers)
+	if err != nil {
+		return nil, err
+	}
+	if !signatureMatches(rawBody, signingKey, timestamp, signature) {
+		return nil, signatureMismatchError(signingKey)
+	}
+	if outsideTolerance(timestamp, settings) {
 		return nil, &WebhookVerificationError{Reason: WebhookVerificationReasonTimestampOutsideTolerance}
 	}
 	event, err := readWebhook(rawBody)
