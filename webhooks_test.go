@@ -114,6 +114,22 @@ func TestWebhookChecksRunInTheFixedOrder(t *testing.T) {
 	if _, err := alsoasked.VerifyWebhook(body, short, key); !isReason(err, alsoasked.WebhookVerificationReasonInvalidSignatureFormat) {
 		t.Errorf("short signature: %v", err)
 	}
+	// The tolerance comes before the signature.
+	stale := alsoaskedtest.SignWebhookForTesting(body, key, time.Now().Add(-time.Hour))
+	staleWrong := http.Header{
+		"X-Alsoasked-Timestamp": stale["X-Alsoasked-Timestamp"],
+		"X-Alsoasked-Signature": {strings.Repeat("a", 96)},
+	}
+	if _, err := alsoasked.VerifyWebhook(body, staleWrong, key); !isReason(err, alsoasked.WebhookVerificationReasonTimestampOutsideTolerance) {
+		t.Errorf("stale and wrong signature: %v", err)
+	}
+	freshWrong := http.Header{
+		"X-Alsoasked-Timestamp": good["X-Alsoasked-Timestamp"],
+		"X-Alsoasked-Signature": {strings.Repeat("a", 96)},
+	}
+	if _, err := alsoasked.VerifyWebhook(body, freshWrong, key); !isReason(err, alsoasked.WebhookVerificationReasonSignatureMismatch) {
+		t.Errorf("fresh and wrong signature: %v", err)
+	}
 	// An authentic body that isn't an object is malformed, not a verification failure.
 	if _, err := alsoasked.VerifyWebhook([]byte(`[]`), alsoaskedtest.SignWebhookForTesting([]byte(`[]`), key, time.Now()), key); !isMalformed(err) {
 		t.Errorf("a non-object body: %v", err)
@@ -130,9 +146,9 @@ func isMalformed(err error) bool {
 func TestWebhookMessagesNeverHoldTheKey(t *testing.T) {
 	t.Parallel()
 	const key = "aa-live-secretsecretsecret"
-	_, err := alsoasked.VerifyWebhook([]byte(`{}`), http.Header{
-		"X-Alsoasked-Timestamp": {"1"}, "X-Alsoasked-Signature": {string(bytes.Repeat([]byte("a"), 96))},
-	}, key)
+	headers := alsoaskedtest.SignWebhookForTesting([]byte(`{}`), key, time.Now())
+	headers.Set("X-Alsoasked-Signature", strings.Repeat("a", 96))
+	_, err := alsoasked.VerifyWebhook([]byte(`{}`), headers, key)
 	if !isReason(err, alsoasked.WebhookVerificationReasonSignatureMismatch) {
 		t.Fatalf("err = %v", err)
 	}
@@ -163,10 +179,16 @@ func TestVerifyWebhookRequestCapsTheBody(t *testing.T) {
 			t.Errorf("declared %d: err = %v", declared, err)
 		}
 	}
-	// The cap is checked before the headers.
-	unsigned := &http.Request{Body: io.NopCloser(bytes.NewReader(body)), ContentLength: -1}
-	if _, err := alsoasked.VerifyWebhookRequest(unsigned, key, alsoasked.WithMaxBodyBytes(10)); !isTooLarge(err) {
+	// The header checks run before the body, so an unsigned over-cap body is
+	// missing_header and is never read.
+	unsigned := &http.Request{Body: io.NopCloser(unreadableBody{}), ContentLength: -1}
+	if _, err := alsoasked.VerifyWebhookRequest(unsigned, key, alsoasked.WithMaxBodyBytes(10)); !isReason(err, alsoasked.WebhookVerificationReasonMissingHeader) {
 		t.Errorf("an unsigned over-cap body: %v", err)
+	}
+	staleHeaders := alsoaskedtest.SignWebhookForTesting(body, key, time.Now().Add(-time.Hour))
+	staleRequest := &http.Request{Header: staleHeaders, Body: io.NopCloser(unreadableBody{}), ContentLength: -1}
+	if _, err := alsoasked.VerifyWebhookRequest(staleRequest, key); !isReason(err, alsoasked.WebhookVerificationReasonTimestampOutsideTolerance) {
+		t.Errorf("a stale request: %v", err)
 	}
 	if _, err := alsoasked.VerifyWebhookRequest(&http.Request{Header: headers}, key); !isReason(err, alsoasked.WebhookVerificationReasonSignatureMismatch) {
 		t.Errorf("a request without a body: %v", err)
@@ -179,9 +201,11 @@ func TestVerifyWebhookRequestCapsTheBody(t *testing.T) {
 	}
 }
 
-func isTooLarge(err error) bool {
-	_, ok := errors.AsType[*alsoasked.WebhookBodyTooLargeError](err)
-	return ok
+// unreadableBody fails if anything tries to read it.
+type unreadableBody struct{}
+
+func (unreadableBody) Read([]byte) (int, error) {
+	return 0, errors.New("the body was read")
 }
 
 func isConfiguration(err error) bool {

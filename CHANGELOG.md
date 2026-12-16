@@ -12,6 +12,10 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 - `WithLogger` client option for human-readable request diagnostics.
 - Per-call `WithCallRequestTimeout`, `WithCallMaxRetries` and `WithCallMaxRetryWait` overrides.
 
+### Changed
+
+- Webhook verification checks the headers and timestamp tolerance before reading the request body.
+
 ### Removed
 
 - `Client.Close`; the Go client owns no connection.
