@@ -31,6 +31,7 @@ jobs:
     timeout-minutes: 15
     # END template: runner
     env:
+      MISE_TOOLS: actionlint golangci-lint rumdl shellcheck typos vale zizmor
       GOTOOLCHAIN: local
       MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
     steps:
@@ -65,11 +66,9 @@ jobs:
       # END template: install-mise
       # BEGIN template: install-tools
       - name: Install tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "true"
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise install --locked
+        uses: ./.github/actions/install-tools  # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        with:
+          tools: ${{ env.MISE_TOOLS }}
       # END template: install-tools
       - name: Lint
         run: mise run lint
@@ -121,11 +120,9 @@ jobs:
       # END template: install-mise
       # BEGIN template: install-tools
       - name: Install tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "true"
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise install --locked
+        uses: ./.github/actions/install-tools  # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        with:
+          tools: ${{ env.MISE_TOOLS }}
       # END template: install-tools
       # The newest Go runs the single full suite with coverage, the socket conformance pass and its results check.
       - name: Test with the race detector
@@ -165,6 +162,7 @@ jobs:
     timeout-minutes: 15
     # END template: runner
     env:
+      MISE_TOOLS: go:golang.org/x/vuln/cmd/govulncheck
       GOTOOLCHAIN: local
       MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
     steps:
@@ -199,11 +197,9 @@ jobs:
       # END template: install-mise
       # BEGIN template: install-tools
       - name: Install tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "true"
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise install --locked
+        uses: ./.github/actions/install-tools  # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        with:
+          tools: ${{ env.MISE_TOOLS }}
       # END template: install-tools
       - name: govulncheck
         run: mise run vuln
@@ -216,6 +212,7 @@ jobs:
     timeout-minutes: 15
     # END template: runner
     env:
+      MISE_TOOLS: go:golang.org/x/exp/cmd/gorelease
       GOTOOLCHAIN: local
       MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
     steps:
@@ -250,11 +247,9 @@ jobs:
       # END template: install-mise
       # BEGIN template: install-tools
       - name: Install tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "true"
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise install --locked
+        uses: ./.github/actions/install-tools  # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        with:
+          tools: ${{ env.MISE_TOOLS }}
       # END template: install-tools
       - name: API report against no base (no tag exists yet)
         run: mise run apidiff
@@ -300,11 +295,9 @@ jobs:
       # END template: install-mise
       # BEGIN template: install-tools
       - name: Install tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "true"
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise install --locked
+        uses: ./.github/actions/install-tools  # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        with:
+          tools: ${{ env.MISE_TOOLS }}
       # END template: install-tools
       - name: Names check against the conformance names table
         run: mise run names
@@ -316,6 +309,7 @@ jobs:
     timeout-minutes: 15
     # END template: runner
     env:
+      MISE_TOOLS: golangci-lint go:golang.org/x/vuln/cmd/govulncheck
       GOTOOLCHAIN: local
       MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
     steps:
@@ -350,11 +344,9 @@ jobs:
       # END template: install-mise
       # BEGIN template: install-tools
       - name: Install tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "true"
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise install --locked
+        uses: ./.github/actions/install-tools  # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        with:
+          tools: ${{ env.MISE_TOOLS }}
       # END template: install-tools
       - name: Build and vet the examples module
         run: mise run examples
