@@ -12,8 +12,7 @@ go get github.com/AlsoAsked/also-asked-go
 ```
 
 Requires Go 1.26 or later. The SDK has no dependencies outside the standard library. Import it with the alias
-`alsoasked`, as every example here does. Go 1.26 is also what lets the examples write `new(3)` or `new(false)` to set
-an optional field, and `errors.AsType` to match an error.
+`alsoasked`.
 
 ## Quick start
 
@@ -67,23 +66,8 @@ Three things to know before you build on this:
   [webhook](#webhooks) instead.
 - **Every term has its own status.** A search with the status `success` can still hold a term with `no_results` or
   `error`, so check `query.IsSuccess()`.
-- **Results are a tree.** Each question has the questions that appeared under it:
-
-```text
-Search          ID, Status, Depth, Language, Region, CreatedAt
-├─ Meta         RequestID, Credits, RateLimit
-└─ Queries[]    one Query per term: Term, Status
-   └─ Results[]     Result: Question, AnswerExcerpt, AnswerHref, AnswerPageTitle, AiOverview,
-                    AiOverviewHrefs, AiOverviewPageTitles, Position
-      └─ Results[]  the child questions, down to the search's depth
-```
-
-`ResultsDepthFirst()` on a search or query walks the whole tree in one loop; on a result it walks its descendants,
-starting with its children.
-
-Each shorter example below is the marked snippet region of a complete program in
-[`examples/`](https://github.com/AlsoAsked/also-asked-go/tree/main/examples); some need extra imports or helper
-functions shown in the linked program.
+- **Results are a tree.** Each question has the questions that appeared under it, down to the search's depth.
+  `ResultsDepthFirst()` walks the whole tree in one loop.
 
 ## What the client does
 
@@ -224,29 +208,21 @@ func webhookErrorStatus(err error) int {
 
 - The signing key is `ALSOASKED_WEBHOOK_SIGNING_KEY`, read with `os.Getenv`.
 - Let `VerifyWebhookRequest` read the body: no middleware may read or decode it first. Verify inside the request
-  handler, answer with a 2xx within 30 seconds, and do the work in a queued job. Queue the search ID, never the
-  request.
+  handler and do the work in a queued job; queue the search ID, never the request.
 - Answer a `*alsoasked.WebhookVerificationError` with 401, a `*alsoasked.WebhookMalformedBodyError` with a 2xx and a
   log line, and a `*alsoasked.WebhookBodyTooLargeError` with 413, as the handler does.
 - Events can arrive when a search is created, when it starts and when it finishes, and one can be delivered more than
   once. Make the job safe to repeat: fetch the search with `GetSearch` and check `IsComplete()`.
-- One signing key signs live and sandbox events, so the handler ignores the events of the other environment. A
-  version 1 body has no environment: the handler accepts it only for a search this app started.
-- An event carries the whole search, so a large search is a large request: about 250 MB for 1,000 terms at depth 3.
-  `net/http` sets no body limit, so the SDK's own applies: `VerifyWebhookRequest` buffers the whole body before it
-  verifies the signature, reads at most 1 GiB, and past that returns a `*alsoasked.WebhookBodyTooLargeError`, which the
-  handler answers with a 413. Change the limit with `alsoasked.WithMaxBodyBytes`, or set `NotifyWebhooks: new(false)`
-  for large searches and collect them with `GetSearch`.
+- One signing key signs live and sandbox events: ignore the other environment, and accept a version 1 body (which has
+  no environment) only for a search this app started.
 
-The same handler on [chi](examples/webhooks/chi/main.go) and [gin](examples/webhooks/gin/main.go) sets no body limit
-either. If you have already read the body, `alsoasked.VerifyWebhook(rawBody, headers, signingKey)` does the same
-checks.
+The same handler on [chi](examples/webhooks/chi/main.go) and [gin](examples/webhooks/gin/main.go). If you have already
+read the body, `alsoasked.VerifyWebhook(rawBody, headers, signingKey)` does the same checks.
 
 ## Errors
 
 An error response from the API is an `*alsoasked.APIError`: match its type with `errors.Is` and an `Err...` sentinel.
-Every other error has a type of its own: match it with `errors.AsType`, or with the classic `errors.As`. There is no
-base error type, so handle the cases you treat differently, then everything else:
+Every other error has a type of its own, matched with `errors.AsType` or `errors.As`:
 
 <!-- snippet: catch_errors -->
 ```go
@@ -281,14 +257,9 @@ default:
 }
 ```
 
-A `*alsoasked.SearchOutcomeUnknownError` matches no sentinel and isn't an `*APIError`: the last response's error is
-its `Cause` field, so a retry loop built on the sentinels never resends the search without its key.
-
-An error from `PerformSearch` that has a `SearchID` is the failed poll's own error, so a typed 500 still matches
-`ErrServer`, but the search was created and charged: its `Retryable` is false and its message says to call
-`WaitForSearch` with that `SearchID`. A retry loop must check `Retryable` or `SearchID`, never only
-`errors.Is(err, alsoasked.ErrServer)`. A typed `not_found` is the exception: the search is gone from the search
-history, so its message has no such advice and the search must be performed again with a new idempotency key.
+A `*alsoasked.SearchOutcomeUnknownError` isn't an `*APIError`: the last response's error is its `Cause`. An error
+from `PerformSearch` with a `SearchID` is the failed poll's own error; the search was created and charged, so carry on
+with `WaitForSearch`.
 
 | Error | When |
 |---|---|
@@ -300,10 +271,7 @@ history, so its message has no such advice and the search must be performed agai
 | `*UnexpectedResponseError` | The API redirected, or a 2xx body didn't decode. |
 | `*ConfigurationError`, `*InvalidArgumentError` | The key, an option or an argument is wrong; nothing was sent. |
 
-The SDK already retries connection failures, 5xx responses other than 525 and 526, a 2xx body cut off mid-transfer,
-and short rate-limit waits, twice by default. A 409 `idempotency_key_in_progress` retry and a poll's 429 retry have
-their own rules and don't count against `WithMaxRetries`. The rate limit is 200 requests per rolling 5 minutes, per
-API key and per IP address. Every error type has `Retryable` and, for support, `RequestID`.
+Every error type has `Retryable` and, for support, `RequestID`.
 
 ## Retrying without paying twice
 
@@ -329,11 +297,10 @@ if search.Status != nil {
 fmt.Printf("Search %s: %s\n", search.ID, status)
 ```
 
-A key works for 24 hours, and the terms (in the same order) and the options must be the same each time. If you didn't
-pass a key and get a `*alsoasked.SearchOutcomeUnknownError`, the search may exist and be charged. The error has the key
-the SDK generated, the inputs it sent and a time, `RetryBefore`, until which the key still works: send the same search
-again with its `IdempotencyKey` rather than starting a new one. This example builds its own client with
-`WithMaxRetries(0)` to reach that branch at once; leave retries at their default in production.
+A key works for 24 hours, and the terms (in the same order) and options must be the same each time. On a
+`*alsoasked.SearchOutcomeUnknownError`, the search may exist and be charged: the error carries the generated key, the
+inputs and `RetryBefore`; send the same search with that `IdempotencyKey` rather than a new one. The example sets
+`WithMaxRetries(0)` to reach this branch at once; leave retries at their default in production.
 
 <!-- snippet: safe_resend -->
 ```go
@@ -370,23 +337,6 @@ fmt.Printf("Search %s: %s\n", search.ID, status)
 `NewClientFromEnv` takes these options, and so does `alsoasked.NewClient(apiKey, ...)`. Durations are `time.Duration`
 values.
 
-<!-- snippet: configuration -->
-```go
-client, err := alsoasked.NewClientFromEnv(
-	alsoasked.WithEnvironment(alsoasked.EnvironmentSandbox),
-	// Production: leave WithMaxRetries at its default of 2; 0 turns the client's retries off, for example in a test.
-	alsoasked.WithMaxRetries(0),
-)
-if err != nil {
-	log.Fatal(err)
-}
-account, err := client.GetAccount(context.Background())
-if err != nil {
-	log.Fatal(err)
-}
-fmt.Println("Credits:", account.Credits)
-```
-
 | Option | Default | What it does |
 |---|---|---|
 | `WithEnvironment` | from the key | Insist on `alsoasked.EnvironmentSandbox` or `alsoasked.EnvironmentLive`; a key for the other one is a `*ConfigurationError`. Use it in tests. |
@@ -398,13 +348,9 @@ fmt.Println("Credits:", account.Credits)
 | `WithUserAgentSuffix` | none | Text added to the `User-Agent` header. |
 
 Every API call takes a `context.Context` first: its deadline, or cancelling it, bounds the whole call, retries included.
-`PerformSearch` and `WaitForSearch` also take `alsoasked.WithWaitTimeout`, 20 minutes by default. A serverless handler
-sets a deadline on each call; see [serverless](examples/serverless/lambda/main.go). With `WithHTTPClient`, the
-transport is yours: see [custom_http_client](examples/core/custom_http_client/main.go).
-
-By default the SDK uses `net/http`'s `http.DefaultTransport`: `ProxyFromEnvironment` reads `HTTP_PROXY`, `HTTPS_PROXY`
-and `NO_PROXY` (loopback hosts are never proxied), and certificates come from the system certificate pool. The
-conformance `wire/proxy-connect` case records that Go used `HTTPS_PROXY`; `WithHTTPClient` is how you change either.
+`PerformSearch` and `WaitForSearch` also take `alsoasked.WithWaitTimeout`, 20 minutes by default. By default the SDK
+uses `net/http`'s `http.DefaultTransport`, which reads `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` and the system
+certificate pool; pass `WithHTTPClient` to change it.
 
 ## Testing
 
