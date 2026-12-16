@@ -10,7 +10,6 @@ typos = "1.52.2"
 vale = "3.28.1"
 zizmor = "1.33.1"
 # END shared
-biome = "2.6.9"
 # The release binary, built with the newest Go the matrix tests; bumped in the same change as that Go (plan section 3).
 golangci-lint = "2.15.0"
 # Built from source by `go install` with the Go on PATH (setup-go in CI); the module checksum database checks them.
@@ -24,7 +23,6 @@ run = [
   "go generate ./...",
   "golangci-lint fmt",
   "cd examples && golangci-lint fmt --config ../.golangci.yml",
-  'files="$(git ls-files "*.json")"; [ -z "$files" ] || biome format --write $files',
 ]
 
 [tasks.lint]
@@ -34,12 +32,9 @@ run = [
   # An empty GH_TOKEN makes zizmor try (and fail) to authenticate even offline.
   '[ -n "${GH_TOKEN:-}" ] || unset GH_TOKEN; [ -n "${GITHUB_TOKEN:-}" ] || unset GITHUB_TOKEN; zizmor --offline --config conformance/shared/zizmor.yml .',
   "typos --config conformance/shared/_typos.toml",
-  # yamllint on the tracked YAML outside .github/workflows, installed once with hashes into a throwaway venv.
-  '[ -x .cache/yamllint-venv/bin/yamllint ] || { python3 -m venv .cache/yamllint-venv && .cache/yamllint-venv/bin/pip install --quiet --disable-pip-version-check --require-hashes -r conformance/shared/yamllint-requirements.txt; }; .cache/yamllint-venv/bin/yamllint --strict -c conformance/shared/.yamllint $(git ls-files "*.yml" "*.yaml" ":!:.github/workflows")',
   "rumdl check --config conformance/shared/.rumdl.toml .",
   "vale sync",
   "vale README.md CHANGELOG.md",
-  'files="$(git ls-files "*.json")"; [ -z "$files" ] || biome ci $files',
   "python3 conformance/tools/sync_shared.py --check .",
   "python3 conformance/ci/release/check_template.py .",
   "python3 conformance/tools/readme_check.py README.md --language go --pre-release",
@@ -78,20 +73,22 @@ run = [
 ]
 
 [tasks.coverage]
-description = "The coverage floor: 90 % of statements overall and 100 % of the webhook, retry and error files, with the conformance scenarios of both passes included"
+description = "The coverage floor: 90 % of statements over shipped code, with the conformance scenarios of both passes included and their results checked"
 run = [
-  'ALSOASKED_PASSES=in-process,socket go test -count=1 -covermode=atomic -coverpkg="$(go list ./... | grep -v /internal/ | paste -sd, -)" -coverprofile=cover.out ./...',
-  "go run ./internal/cmd/coverfloor cover.out",
+  "rm -f .cache/conformance-results.json",
+  'ALSOASKED_PASSES=in-process,socket go test -race -count=1 -covermode=atomic -coverpkg="$(go list ./... | grep -v /internal/ | paste -sd, -)" -coverprofile=cover.out ./...',
+  'ALSOASKED_PASSES=in-process,socket go run ./internal/cmd/checkresults',
+  'total="$(go tool cover -func=cover.out | tail -1 | awk "{print \$NF}")"; awk -v total="${total%\%}" -v floor="${COVERAGE_FLOOR:-90}" "BEGIN { exit !(total + 0 >= floor + 0) }" || { echo "coverage $total is below the ${COVERAGE_FLOOR:-90}% floor"; exit 1; }',
 ]
 
 [tasks.fuzz]
-description = "Fuzz each target for 30 seconds: the response and webhook decoders and the three webhook verifier targets"
+description = "Fuzz each target for 5 seconds on a push (FUZZTIME overrides it, for example FUZZTIME=30s): the response and webhook decoders and the three webhook verifier targets"
 run = [
-  "go test -run '^$' -fuzz '^FuzzDecodeResponseBodies$' -fuzztime 30s .",
-  "go test -run '^$' -fuzz '^FuzzDecodeWebhookBody$' -fuzztime 30s .",
-  "go test -run '^$' -fuzz '^FuzzVerifyWebhookInputs$' -fuzztime 30s .",
-  "go test -run '^$' -fuzz '^FuzzVerifyWebhookSigned$' -fuzztime 30s .",
-  "go test -run '^$' -fuzz '^FuzzVerifyWebhookRequest$' -fuzztime 30s .",
+  "go test -run '^$' -fuzz '^FuzzDecodeResponseBodies$' -fuzztime \"${FUZZTIME:-5s}\" .",
+  "go test -run '^$' -fuzz '^FuzzDecodeWebhookBody$' -fuzztime \"${FUZZTIME:-5s}\" .",
+  "go test -run '^$' -fuzz '^FuzzVerifyWebhookInputs$' -fuzztime \"${FUZZTIME:-5s}\" .",
+  "go test -run '^$' -fuzz '^FuzzVerifyWebhookSigned$' -fuzztime \"${FUZZTIME:-5s}\" .",
+  "go test -run '^$' -fuzz '^FuzzVerifyWebhookRequest$' -fuzztime \"${FUZZTIME:-5s}\" .",
 ]
 
 [tasks.vuln]

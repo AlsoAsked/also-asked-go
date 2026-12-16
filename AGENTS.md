@@ -2,11 +2,12 @@
 
 - Run `mise install`, then `mise run check` before pushing. It runs `lint`, `test`, `nofixtures`, `vuln`, `apidiff`,
   `names`, `examples` (format, vet and build of the examples module), `conformance` (the in-process and wire passes,
-  with the results check) and `coverage` (which also runs the socket pass, but doesn't check its results). It leaves
+  with the results check) and `coverage` (the full suite with the socket pass, its results check and the 90% statement
+  floor). It leaves
   out what CI also runs, so run these when you touch the area: `mise run examples:test` and `mise run examples:run`
   (the webhook handler tests, and every example against the mock server), `mise run package` (the quick start built
-  from the module zip), `mise run fuzz`, `ALSOASKED_PASSES=in-process,socket mise run conformance` (the socket-pass
-  results check, which CI runs on Go 1.27 only), and the advisory `examples:advisory`, `examples:test:advisory` and
+  from the module zip), `mise run fuzz` (`FUZZTIME` overrides the 5-second default per target), and the advisory
+  `examples:advisory`, `examples:test:advisory` and
   `examples:vuln` (chi, gin and the examples' dependencies). CI also runs the Go 1.26 and 1.27 matrix and the sandbox
   smoke test (`mise run smoke`, which needs a sandbox key). `mise run fmt` formats and regenerates.
 - The contract is `conformance/CONTRACT.md` and `conformance/contract/names.json` (a submodule; never edit it here).
@@ -24,7 +25,8 @@
 - The conformance runner is `conformance*_test.go` in package `alsoasked_test`, so the compiler keeps it to the
   library's exported API. `go test` runs its in-process pass; `mise run conformance` adds the wire cases (or,
   with `ALSOASKED_PASSES=in-process,socket`, the whole socket pass) and checks `.cache/conformance-results.json`
-  against the manifest; `mise run coverage` enforces the coverage floor. The runner reaches the library's internals
+  against the manifest; `mise run coverage` runs the full suite, checks the socket pass's results and enforces the
+  coverage floor. The runner reaches the library's internals
   only through the exported test-only names of `export_test.go` (`SeamOptions` with its `RunnerSeams`,
   `WithWebhookNowForTesting`, `ClientBaseURL`, `ResolvedDefaults` and `SDKVersion`, built on `withSeams`,
   `withWebhookNow` and `cfg`). A skip goes in
