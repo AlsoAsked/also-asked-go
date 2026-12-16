@@ -56,37 +56,29 @@ func (k *keySeam) next() string {
 	return fmt.Sprintf("overflow-key-%04d", k.asked)
 }
 
-func (k *keySeam) failures() []string {
+// count is how many times the SDK asked the seam for a key.
+func (k *keySeam) count() int {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.custom && k.asked > len(k.keys) {
-		return []string{fmt.Sprintf("the SDK asked for %d keys, but the scenario lists %d", k.asked, len(k.keys))}
-	}
-	return nil
+	return k.asked
 }
 
-// TestRunnerKeySeamReportsOverrun checks that the key seam records asking
-// for more keys than the scenario lists, and doesn't fail a scenario without
-// a custom key list.
-func TestRunnerKeySeamReportsOverrun(t *testing.T) {
+// TestRunnerKeySeamCountsAsks checks that the key seam records how many keys
+// the SDK asked for and hands out overflow keys past the scenario's list.
+func TestRunnerKeySeamCountsAsks(t *testing.T) {
 	t.Parallel()
 	custom := newKeySeam(jsonObject{"keys": []any{"k1"}})
 	if got := custom.next(); got != "k1" {
 		t.Errorf("first key = %q", got)
 	}
-	if failures := custom.failures(); len(failures) != 0 {
-		t.Errorf("unused failure: %v", failures)
+	if got := custom.count(); got != 1 {
+		t.Errorf("asked = %d", got)
 	}
 	if got := custom.next(); !strings.HasPrefix(got, "overflow-key-") {
 		t.Errorf("overflow key = %q", got)
 	}
-	if failures := custom.failures(); len(failures) != 1 || !strings.Contains(failures[0], "asked for 2 keys") {
-		t.Errorf("failures = %v", failures)
-	}
-	uncustomed := newKeySeam(jsonObject{})
-	_ = uncustomed.next()
-	if failures := uncustomed.failures(); len(failures) != 0 {
-		t.Errorf("a scenario without keys failed: %v", failures)
+	if got := custom.count(); got != 2 {
+		t.Errorf("asked = %d", got)
 	}
 }
 
@@ -105,6 +97,9 @@ type runClock struct {
 type stepOutcome struct {
 	value any
 	err   error
+	// bindingErr is the binding failure of a call whose arguments named a
+	// value no step produced.
+	bindingErr error
 	// cancelled is true when the runner's cancel step fired during the call.
 	cancelled bool
 }
@@ -114,6 +109,7 @@ type runResult struct {
 	status        string
 	passes        []string
 	reason        string
+	note          string
 	trace         jsonObject
 	notApplicable map[string]string
 }
@@ -217,7 +213,6 @@ func (r *runner) openSession() error {
 		return err
 	}
 	r.session = asString(session["id"])
-	r.server.bind(r.session, r.resolveRef)
 	r.placeholders = map[string]string{}
 	for name, value := range asObject(session["placeholders"]) {
 		r.placeholders[name] = asString(value)
@@ -359,11 +354,10 @@ func (r *runner) beginInProcess(start time.Time) error {
 	if parsed, err := parseBasePath(r.baseURL); err == nil {
 		basePath = parsed
 	}
-	transport, err := newScriptedTransport(r.scenario, basePath, r.apiKey, origin)
+	transport, err := newScriptedTransport(r.scenario, basePath, origin)
 	if err != nil {
 		return err
 	}
-	transport.resolve = r.resolveRef
 	r.transport = transport
 	return nil
 }

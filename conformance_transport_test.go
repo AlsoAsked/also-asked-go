@@ -3,67 +3,49 @@ package alsoasked_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
-	"path/filepath"
-	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
-	"unicode/utf8"
 )
 
-// scriptedExchange is one scripted exchange of a scenario and what the
-// transport saw of it.
+// scriptedExchange is one scripted exchange of a scenario and whether the
+// transport consumed it.
 type scriptedExchange struct {
-	id      string
-	step    string
-	lane    int
-	request jsonObject
-	reply   jsonObject
-	// dateOffset is the virtual time the reply's Date reports, since the scenario start.
+	id         string
+	lane       int
+	request    jsonObject
+	reply      jsonObject
 	dateOffset time.Duration
 	consumed   bool
-	key        string
-	failures   []string
-}
-
-// loggedRequest is a request as the transport saw it, for the trace.
-type loggedRequest struct {
-	request string
-	at      time.Time
-	lane    int
 }
 
 // scriptedTransport is the in-process transport: it answers each request
-// from the scenario's exchanges on the virtual clock of a synctest bubble
-// and checks everything the socket pass checks on the wire.
+// from the scenario's exchanges on the virtual clock of a synctest bubble and
+// records the raw request trace the central checker validates.
 type scriptedTransport struct {
-	apiKey       string
 	basePath     string
 	start        time.Time
 	serverOffset time.Duration
-	// resolve gives the value a binding names, once the step that produces it has run.
-	resolve func(ref string) (any, bool)
-	// lenient skips the windows and the time-to-headers limit, which only the
-	// in-process pass checks, as the mock server does.
+	// lenient fills request timings from the exchange, as the socket pass
+	// doesn't check windows or time-to-headers.
 	lenient bool
 
-	mu         sync.Mutex
-	exchanges  []*scriptedExchange
-	unexpected []string
-	log        []loggedRequest
-	laneByKey  map[string]int
-	laneStart  map[int]time.Time
-	origin     time.Time
+	mu        sync.Mutex
+	exchanges []*scriptedExchange
+	log       []jsonObject
+	laneByKey map[string]int
+	laneStart map[int]time.Time
+	origin    time.Time
 	// limits holds the time-to-headers limit the SDK reported for each
 	// attempt, keyed by the request's context so concurrent attempts keep
 	// their own limits.
@@ -72,14 +54,14 @@ type scriptedTransport struct {
 
 // newScriptedTransport builds the transport of a scenario run. origin is
 // the virtual time the scenario started, which windows count from.
-func newScriptedTransport(scenario jsonObject, basePath, apiKey string, origin time.Time) (*scriptedTransport, error) {
+func newScriptedTransport(scenario jsonObject, basePath string, origin time.Time) (*scriptedTransport, error) {
 	start, err := startOf(scenario)
 	if err != nil {
 		return nil, err
 	}
 	offset, _ := asFloat(asObject(scenario["clock"])["serverOffset"])
 	transport := &scriptedTransport{
-		apiKey: apiKey, basePath: basePath, start: start, serverOffset: secondsOf(offset),
+		basePath: basePath, start: start, serverOffset: secondsOf(offset),
 		laneByKey: map[string]int{}, laneStart: map[int]time.Time{}, origin: origin,
 		limits: map[context.Context]time.Duration{},
 	}
@@ -93,7 +75,7 @@ func newScriptedTransport(scenario jsonObject, basePath, apiKey string, origin t
 		}
 		lane, _ := asInt(spec["lane"])
 		transport.exchanges = append(transport.exchanges, &scriptedExchange{
-			id: asString(spec["id"]), step: asString(spec["step"]), lane: lane,
+			id: asString(spec["id"]), lane: lane,
 			request: request, reply: asObject(spec["reply"]), dateOffset: dateOffset,
 		})
 	}
@@ -108,59 +90,15 @@ func (s *scriptedTransport) setLimit(req *http.Request, limit time.Duration) {
 	s.mu.Unlock()
 }
 
-// remaining counts the exchanges nothing consumed.
-func (s *scriptedTransport) remaining() int {
+// requests copies the raw in-process request trace.
+func (s *scriptedTransport) requests() []any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	count := 0
-	for _, exchange := range s.exchanges {
-		if !exchange.consumed {
-			count++
-		}
+	out := make([]any, 0, len(s.log))
+	for _, entry := range s.log {
+		out = append(out, entry)
 	}
-	return count
-}
-
-// problems lists what the run left wrong: an unconsumed exchange, a failed
-// request check and a request the script doesn't expect.
-func (s *scriptedTransport) problems() []string {
-	failures, unconsumed := s.verdict()
-	if len(unconsumed) > 0 {
-		failures = append(failures, "unconsumed exchanges: "+strings.Join(unconsumed, ", "))
-	}
-	return failures
-}
-
-// verdict lists the failed request checks and the requests the script doesn't
-// expect, and the ids of the exchanges nothing consumed.
-func (s *scriptedTransport) verdict() (failures, unconsumed []string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, exchange := range s.exchanges {
-		failures = append(failures, exchange.failures...)
-		if !exchange.consumed {
-			unconsumed = append(unconsumed, exchange.id)
-		}
-	}
-	for _, text := range s.unexpected {
-		failures = append(failures, "unexpected request "+text)
-	}
-	return failures, unconsumed
-}
-
-// keysOf returns the Idempotency-Key of each exchange with an id in ids.
-func (s *scriptedTransport) keysOf(ids []string) []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var keys []string
-	for _, exchange := range s.exchanges {
-		for _, id := range ids {
-			if exchange.id == id {
-				keys = append(keys, exchange.key)
-			}
-		}
-	}
-	return keys
+	return out
 }
 
 // pickExchange chooses the exchange a request answers, as the mock server
@@ -236,7 +174,7 @@ func laneByPath(pending []*scriptedExchange, method, path string) *scriptedExcha
 	return nil
 }
 
-// RoundTrip answers a request from the script.
+// RoundTrip answers a request from the script and records the raw request.
 func (s *scriptedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	var body []byte
 	if req.Body != nil {
@@ -248,46 +186,125 @@ func (s *scriptedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		path = req.URL.Path
 	}
 	key := firstHeader(req.Header, "Idempotency-Key")
+	var bodyJSON any
+	if len(body) > 0 {
+		if decoded, err := decodeJSON(body); err == nil {
+			bodyJSON = decoded
+		}
+	}
 
 	s.mu.Lock()
 	exchange := s.pickExchange(req.Method, path, key)
-	if exchange == nil {
-		s.unexpected = append(s.unexpected, req.Method+" "+req.URL.Path)
-		s.mu.Unlock()
-		return plainResponse(req, http.StatusTeapot, `{"message":"unexpected request"}`), nil
-	}
-	exchange.consumed = true
 	now := time.Now()
-	if exchange.lane != 0 {
-		if _, started := s.laneStart[exchange.lane]; !started {
-			s.laneStart[exchange.lane] = now
+	limit, hasLimit := s.limits[req.Context()]
+	delete(s.limits, req.Context())
+	if exchange != nil {
+		exchange.consumed = true
+		if exchange.lane != 0 {
+			if _, started := s.laneStart[exchange.lane]; !started {
+				s.laneStart[exchange.lane] = now
+			}
 		}
 	}
-	s.log = append(s.log, loggedRequest{request: traceRequest(req.Method, path, req.URL.Query().Encode()), at: now, lane: exchange.lane})
-	laneOrigin := s.origin
-	if exchange.lane != 0 {
-		laneOrigin = s.laneStart[exchange.lane]
+	record := s.requestRecord(req, path, body, bodyJSON, exchange, now, limit, hasLimit)
+	s.log = append(s.log, record)
+	s.mu.Unlock()
+	if exchange == nil {
+		return plainResponse(req, http.StatusTeapot, `{"message":"unexpected request"}`), nil
 	}
-	limit := s.limits[req.Context()]
-	delete(s.limits, req.Context())
-	s.mu.Unlock()
-
-	problems := s.check(exchange, req, path, body, now.Sub(laneOrigin), limit)
-	s.mu.Lock()
-	exchange.key = key
-	exchange.failures = append(exchange.failures, problems...)
-	s.mu.Unlock()
 	return s.reply(req, exchange, limit)
 }
 
-// traceRequest writes a request as the trace does: the method, the path
-// after the base URL and the query with its keys sorted, which is how a
-// parsed query encodes.
-func traceRequest(method, path, encodedQuery string) string {
-	if encodedQuery == "" {
-		return method + " " + path
+// requestRecord builds one entry of the raw request trace. The caller holds
+// the lock.
+func (s *scriptedTransport) requestRecord(
+	req *http.Request, path string, body []byte, bodyJSON any,
+	exchange *scriptedExchange, now time.Time, limit time.Duration, hasLimit bool,
+) jsonObject {
+	record := jsonObject{
+		"exchange":      nil,
+		"method":        req.Method,
+		"path":          path,
+		"urlPath":       req.URL.Path,
+		"query":         queryPairs(req.URL.RawQuery),
+		"headers":       headerPairs(req.Header),
+		"body":          bodyJSON,
+		"bodyPresent":   len(body) > 0,
+		"timeToHeaders": nil,
+		"at":            0.0,
+		"laneStartedAt": nil,
 	}
-	return method + " " + path + "?" + encodedQuery
+	if exchange != nil {
+		record["exchange"] = exchange.id
+	}
+	if s.lenient {
+		// The socket pass doesn't check windows or time-to-headers: fill them
+		// from the exchange so the central checker checks the wire only.
+		if exchange != nil {
+			if expected, ok := asFloat(exchange.request["timeToHeaders"]); ok {
+				record["timeToHeaders"] = expected
+			}
+			at := 0.0
+			if window := asList(exchange.request["window"]); len(window) == 2 {
+				at, _ = asFloat(window[0])
+			}
+			record["at"] = at
+			if exchange.lane != 0 {
+				record["laneStartedAt"] = 0.0
+			}
+		}
+		return record
+	}
+	record["at"] = now.Sub(s.origin).Seconds()
+	if exchange != nil && exchange.lane != 0 {
+		if started, ok := s.laneStart[exchange.lane]; ok {
+			record["laneStartedAt"] = started.Sub(s.origin).Seconds()
+		}
+	}
+	if hasLimit {
+		record["timeToHeaders"] = limit.Seconds()
+	}
+	return record
+}
+
+// queryPairs lists the query parameters in order, duplicates kept.
+func queryPairs(raw string) []any {
+	pairs := []any{}
+	if raw == "" {
+		return pairs
+	}
+	for part := range strings.SplitSeq(raw, "&") {
+		if part == "" {
+			continue
+		}
+		name, value, _ := strings.Cut(part, "=")
+		decodedName, err := url.QueryUnescape(name)
+		if err != nil {
+			decodedName = name
+		}
+		decodedValue, err := url.QueryUnescape(value)
+		if err != nil {
+			decodedValue = value
+		}
+		pairs = append(pairs, []any{decodedName, decodedValue})
+	}
+	return pairs
+}
+
+// headerPairs lists the request headers in name order, duplicates kept.
+func headerPairs(header http.Header) []any {
+	names := make([]string, 0, len(header))
+	for name := range header {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	pairs := []any{}
+	for _, name := range names {
+		for _, value := range header[name] {
+			pairs = append(pairs, []any{name, value})
+		}
+	}
+	return pairs
 }
 
 // plainResponse builds a small JSON response.
@@ -331,329 +348,6 @@ func firstHeader(header http.Header, name string) string {
 		return values[0]
 	}
 	return ""
-}
-
-// check compares a request with its exchange's expectations and returns the
-// failures. Each reason opens with the key it fails on, which the negative
-// controls need.
-func (s *scriptedTransport) check(
-	exchange *scriptedExchange, req *http.Request, path string, body []byte,
-	elapsed, limit time.Duration,
-) []string {
-	expected := exchange.request
-	var out []string
-	if want := asString(expected["method"]); req.Method != want {
-		out = append(out, fmt.Sprintf("method %s != %s", req.Method, want))
-	}
-	if want := asString(expected["path"]); path != want {
-		out = append(out, fmt.Sprintf("path %s != %s", path, want))
-	}
-	out = append(out, checkQuery(req, asObject(expected["query"]))...)
-	out = append(out, s.checkHeaders(exchange, req, asObject(expected["headers"]))...)
-	out = append(out, checkBody(body, expected)...)
-	out = append(out, s.checkKeyRelation(exchange, firstHeader(req.Header, "Idempotency-Key"), expected)...)
-	if s.lenient {
-		return out
-	}
-	out = append(out, checkWindow(expected, elapsed)...)
-	if want, ok := asFloat(expected["timeToHeaders"]); ok {
-		if got := limit.Seconds(); limit == 0 || math.Abs(got-want) > 0.05 {
-			out = append(out, fmt.Sprintf("timeToHeaders %s != %s", formatSeconds(limit), show(expected["timeToHeaders"])))
-		}
-	}
-	return out
-}
-
-// checkQuery compares the exact query: an absent expectation is an empty
-// one, and a repeated name never matches.
-func checkQuery(req *http.Request, want jsonObject) []string {
-	query := req.URL.Query()
-	ok := !strings.Contains(req.URL.RawQuery, ";") && len(query) == len(want)
-	for name, value := range want {
-		values := query[name]
-		if len(values) != 1 || values[0] != asString(value) {
-			ok = false
-		}
-	}
-	if ok {
-		return nil
-	}
-	return []string{fmt.Sprintf("query %q != %s", req.URL.RawQuery, show(want))}
-}
-
-func checkWindow(expected jsonObject, elapsed time.Duration) []string {
-	window := asList(expected["window"])
-	if len(window) != 2 {
-		return nil
-	}
-	low, _ := asFloat(window[0])
-	high, _ := asFloat(window[1])
-	const slack = time.Microsecond
-	if elapsed < secondsOf(low)-slack || elapsed > secondsOf(high)+slack {
-		return []string{fmt.Sprintf("window: request at %s outside %s..%s", formatSeconds(elapsed), show(window[0]), show(window[1]))}
-	}
-	return nil
-}
-
-// checkKeyRelation checks sameIdempotencyKeyAs against the earlier exchange.
-func (s *scriptedTransport) checkKeyRelation(exchange *scriptedExchange, key string, expected jsonObject) []string {
-	same := asString(expected["sameIdempotencyKeyAs"])
-	if same == "" {
-		return nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, other := range s.exchanges {
-		if other.id == same {
-			if other != exchange && other.consumed && other.key == key {
-				return nil
-			}
-			break
-		}
-	}
-	return []string{fmt.Sprintf("Idempotency-Key differs from exchange %s's", same)}
-}
-
-// checkHeaders checks the required, forbidden and exactly-once headers.
-func (s *scriptedTransport) checkHeaders(exchange *scriptedExchange, req *http.Request, headers jsonObject) []string {
-	var out []string
-	required := asObject(headers["required"])
-	for _, name := range sortedKeys(required) {
-		values := headerValues(req.Header, name)
-		switch {
-		case len(values) == 0:
-			out = append(out, "missing header "+name)
-		case len(values) > 1:
-			// A repeated required header fails whatever its first value is.
-			out = append(out, fmt.Sprintf("header %s was sent %d times, expected exactly once", name, len(values)))
-		default:
-			out = append(out, s.headerProblem(exchange, name, values[0], required[name])...)
-		}
-	}
-	for _, name := range asStrings(headers["forbidden"]) {
-		if len(headerValues(req.Header, name)) > 0 {
-			out = append(out, "forbidden header "+name)
-		}
-	}
-	out = append(out, checkExactlyOnceHeaders(req.Header, headers["exactlyOnce"])...)
-	return out
-}
-
-// checkExactlyOnceHeaders checks that each named header is sent exactly once.
-func checkExactlyOnceHeaders(header http.Header, wanted any) []string {
-	var out []string
-	for _, name := range asStrings(wanted) {
-		if count := len(headerValues(header, name)); count != 1 {
-			out = append(out, fmt.Sprintf("header %s was sent %d times, expected exactly once", name, count))
-		}
-	}
-	return out
-}
-
-// checkUUID4Value returns why a header value isn't a lowercase UUID v4.
-func checkUUID4Value(name, value string) string {
-	if uuid4Pattern.MatchString(value) {
-		return ""
-	}
-	return fmt.Sprintf("header %s %q isn't a lowercase UUID v4", name, value)
-}
-
-// checkUUID4Header checks that a named header is sent once as a lowercase
-// UUID v4.
-func checkUUID4Header(header http.Header, name string) string {
-	values := headerValues(header, name)
-	if len(values) != 1 {
-		return fmt.Sprintf("header %s was sent %d times, expected exactly once", name, len(values))
-	}
-	return checkUUID4Value(name, values[0])
-}
-
-// headerProblem checks one required header's single value. A malformed
-// expectation fails rather than constraining nothing.
-func (s *scriptedTransport) headerProblem(_ *scriptedExchange, name, actual string, wanted any) []string {
-	if text, ok := wanted.(string); ok {
-		return s.literalHeaderProblem(name, actual, text)
-	}
-	object := asObject(wanted)
-	if object == nil {
-		return []string{fmt.Sprintf("header %s expectation %s isn't a string, $ref, mediaType or pattern", name, show(wanted))}
-	}
-	for key := range object {
-		if key != "$ref" && key != "mediaType" && key != "pattern" {
-			return []string{fmt.Sprintf("header %s expectation has unknown key %s", name, key)}
-		}
-	}
-	if len(object) != 1 {
-		return []string{fmt.Sprintf("header %s expectation %s has no single $ref, mediaType or pattern", name, show(object))}
-	}
-	switch {
-	case has(object, "$ref"):
-		return s.boundHeaderProblem(name, actual, asString(object["$ref"]))
-	case has(object, "mediaType"):
-		media := strings.ToLower(strings.TrimSpace(strings.SplitN(actual, ";", 2)[0]))
-		if want := strings.ToLower(asString(object["mediaType"])); media != want {
-			return []string{fmt.Sprintf("header %s has media type %q, expected %s", name, media, want)}
-		}
-	case has(object, "pattern"):
-		pattern, err := regexp.Compile(asString(object["pattern"]))
-		if err != nil {
-			return []string{fmt.Sprintf("header %s pattern %q: %v", name, asString(object["pattern"]), err)}
-		}
-		if !pattern.MatchString(actual) {
-			return []string{fmt.Sprintf("header %s %q doesn't match %s", name, s.redact(actual), asString(object["pattern"]))}
-		}
-	}
-	return nil
-}
-
-func (s *scriptedTransport) literalHeaderProblem(name, actual, wanted string) []string {
-	switch wanted {
-	case "$any":
-		return nil
-	case "$uuid4":
-		if problem := checkUUID4Value(name, actual); problem != "" {
-			return []string{problem}
-		}
-		return nil
-	case "$apiKey", "$sandboxKey":
-		want := s.apiKey
-		if wanted == "$sandboxKey" {
-			want = sandboxKey
-		}
-		if actual != want {
-			return []string{fmt.Sprintf("header %s isn't the scenario's API key (%d characters sent)", name, len(actual))}
-		}
-		return nil
-	}
-	if actual != wanted {
-		return []string{fmt.Sprintf("header %s has %q, expected %q", name, s.redact(actual), wanted)}
-	}
-	return nil
-}
-
-func (s *scriptedTransport) boundHeaderProblem(name, actual, ref string) []string {
-	if s.resolve == nil {
-		return nil
-	}
-	value, ok := s.resolve(ref)
-	if !ok {
-		return []string{fmt.Sprintf("header %s binding %s names a value no step produced", name, ref)}
-	}
-	if want, isString := value.(string); !isString || want != actual {
-		return []string{fmt.Sprintf("header %s has %q, expected the value of %s", name, s.redact(actual), ref)}
-	}
-	return nil
-}
-
-// redact hides the API key in a failure.
-func (s *scriptedTransport) redact(text string) string {
-	if s.apiKey == "" {
-		return text
-	}
-	return strings.ReplaceAll(text, s.apiKey, "<api key>")
-}
-
-// checkBody compares the request body with the exchange's expectation.
-func checkBody(body []byte, expected jsonObject) []string {
-	want, ok := expected["body"]
-	if !ok {
-		return nil
-	}
-	if want == nil {
-		if len(body) > 0 {
-			return []string{"body: a body was sent where none was expected"}
-		}
-		return nil
-	}
-	actual, err := decodeJSON(body)
-	if err != nil || !utf8.Valid(body) {
-		return []string{"body isn't UTF-8 JSON"}
-	}
-	types, err := requestTypes()
-	if err != nil {
-		return []string{err.Error()}
-	}
-	expectedJSON := asObject(want)["json"]
-	if !jsonEqual(actual, expectedJSON, "", types) {
-		return []string{fmt.Sprintf("body %s != %s", show(actual), show(expectedJSON))}
-	}
-	return nil
-}
-
-// requestTypes reads the JSON type of each request body field from
-// spec/requests.json.
-var requestTypes = sync.OnceValues(func() (map[string]string, error) {
-	raw, err := readJSONFile(filepath.Join(conformanceDir, "spec", "requests.json"))
-	if err != nil {
-		return nil, err
-	}
-	types := map[string]string{}
-	for _, operation := range asObject(asObject(raw)["operations"]) {
-		for pointer, kind := range asObject(asObject(operation)["body"]) {
-			types[pointer] = asString(kind)
-		}
-	}
-	return types, nil
-})
-
-// jsonEqual compares parsed JSON. Key order doesn't matter. Where the
-// request manifest says number, numbers compare by value; where it says
-// integer, both must be integer tokens; elsewhere 2 and 2.0 differ
-// (mock/server.py json_equal).
-func jsonEqual(actual, expected any, pointer string, types map[string]string) bool {
-	switch want := expected.(type) {
-	case bool:
-		got, ok := actual.(bool)
-		return ok && got == want
-	case json.Number:
-		got, ok := actual.(json.Number)
-		return ok && numberTokensEqual(got, want, types[pointer])
-	case jsonObject:
-		return objectsEqual(actual, want, pointer, types)
-	case []any:
-		return listsEqual(actual, want, pointer, types)
-	default:
-		return actual == expected
-	}
-}
-
-func objectsEqual(actual any, want jsonObject, pointer string, types map[string]string) bool {
-	got, ok := actual.(jsonObject)
-	if !ok || len(got) != len(want) {
-		return false
-	}
-	for key, item := range want {
-		other, present := got[key]
-		if !present || !jsonEqual(other, item, pointer+"/"+key, types) {
-			return false
-		}
-	}
-	return true
-}
-
-func listsEqual(actual any, want []any, pointer string, types map[string]string) bool {
-	got, ok := actual.([]any)
-	if !ok || len(got) != len(want) {
-		return false
-	}
-	for index, item := range want {
-		if !jsonEqual(got[index], item, pointer+"/*", types) {
-			return false
-		}
-	}
-	return true
-}
-
-func numberTokensEqual(got, want json.Number, kind string) bool {
-	gotValue, gotErr := got.Float64()
-	wantValue, wantErr := want.Float64()
-	if gotErr != nil || wantErr != nil || gotValue != wantValue {
-		return false
-	}
-	if kind == "number" {
-		return true
-	}
-	return isIntegerLiteral(got) == isIntegerLiteral(want)
 }
 
 // reply builds the scripted reply: its fault, delay, headers and body.

@@ -26,8 +26,7 @@ func selfScenario(t *testing.T, text string) jsonObject {
 	return asObject(value)
 }
 
-// accountExchange is a GET /account exchange whose request expectations the
-// SDK's default request meets.
+// accountExchange is a GET /account exchange.
 const accountExchange = `{
   "id": "x1", "step": "s1",
   "request": {"method": "GET", "path": "/account", "query": {}, "body": null,
@@ -54,7 +53,7 @@ func selfRequest(ctx context.Context, t *testing.T) *http.Request {
 func selfTransport(t *testing.T, exchanges string) *scriptedTransport {
 	t.Helper()
 	scenario := selfScenario(t, `{"clock": {"start": "2026-12-01T12:00:00Z", "serverOffset": 0}, "exchanges": [`+exchanges+`]}`)
-	transport, err := newScriptedTransport(scenario, "/s/self/v1.1", sandboxKey, time.Now())
+	transport, err := newScriptedTransport(scenario, "/s/self/v1.1", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,9 +70,9 @@ func selfSend(t *testing.T, transport *scriptedTransport, req *http.Request) {
 	_ = response.Body.Close()
 }
 
-// TestRunnerTransportAnswersAndChecks proves the in-process transport on a
-// request that meets its expectations.
-func TestRunnerTransportAnswersAndChecks(t *testing.T) {
+// TestRunnerTransportAnswersAndRecords proves the in-process transport on a
+// request that meets its expectations and its raw request record.
+func TestRunnerTransportAnswersAndRecords(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		if err := waitFor(t.Context(), time.Until(time.Unix(defaultClockStart, 0))); err != nil {
@@ -91,74 +90,52 @@ func TestRunnerTransportAnswersAndChecks(t *testing.T) {
 		if got := response.Header.Get("Date"); got != "Tue, 01 Dec 2026 12:00:00 GMT" {
 			t.Errorf("Date = %q", got)
 		}
-		if problems := transport.problems(); len(problems) != 0 {
-			t.Errorf("a correct request had problems: %v", problems)
+		requests := transport.requests()
+		if len(requests) != 1 {
+			t.Fatalf("requests = %v", requests)
+		}
+		record := asObject(requests[0])
+		if asString(record["exchange"]) != "x1" || asString(record["method"]) != "GET" ||
+			asString(record["path"]) != "/account" || asString(record["urlPath"]) != "/s/self/v1.1/account" ||
+			asBool(record["bodyPresent"]) || record["body"] != nil || record["timeToHeaders"] != nil {
+			t.Errorf("request record = %s", show(record))
+		}
+		if len(asList(record["query"])) != 0 || len(asList(record["headers"])) == 0 {
+			t.Errorf("query/headers = %s", show(record))
 		}
 	})
 }
 
-// TestRunnerTransportFindsEachProblem feeds the transport requests that each
-// break one expectation, and checks the failure names it first.
-func TestRunnerTransportFindsEachProblem(t *testing.T) {
-	t.Parallel()
-	cases := map[string]struct {
-		change func(*http.Request)
-		want   string
-	}{
-		"method":         {func(r *http.Request) { r.Method = http.MethodDelete }, "method DELETE != GET"},
-		"path":           {func(r *http.Request) { r.URL.Path = "/s/self/v1.1/other" }, "path /other != /account"},
-		"query":          {func(r *http.Request) { r.URL.RawQuery = "x=1" }, "query"},
-		"forbidden":      {func(r *http.Request) { r.Header.Set("Content-Type", "x") }, "forbidden header Content-Type"},
-		"missing":        {func(r *http.Request) { r.Header.Del("Accept") }, "missing header Accept"},
-		"repeated":       {func(r *http.Request) { r.Header.Add("Accept", "application/json") }, "header Accept was sent 2 times"},
-		"another casing": {func(r *http.Request) { r.Header["accept"] = []string{"application/json"} }, "header Accept was sent 2 times"},
-		"wrong key":      {func(r *http.Request) { r.Header.Set("X-Api-Key", "other") }, "header X-Api-Key isn't the scenario's API key"},
-		"pattern":        {func(r *http.Request) { r.Header.Set("User-Agent", "curl/8") }, "header User-Agent"},
-	}
-	for name, test := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				transport := selfTransport(t, accountExchange)
-				req := selfRequest(t.Context(), t)
-				test.change(req)
-				selfSend(t, transport, req)
-				problems := transport.problems()
-				if len(problems) == 0 || !strings.HasPrefix(problems[0], test.want) {
-					t.Errorf("problems = %v, want one that opens with %q", problems, test.want)
-				}
-			})
-		})
-	}
-}
-
-// TestRunnerTransportRefusesMalformedHeaderExpectationsAndTrailingBodyData
-// proves malformed required-header shapes and a body with trailing data fail
-// instead of constraining nothing.
-func TestRunnerTransportRefusesMalformedHeaderExpectationsAndTrailingBodyData(t *testing.T) {
+// TestRunnerTransportRecordsBodyAndQuery proves the raw request record keeps
+// the parsed JSON body and the ordered query pairs.
+func TestRunnerTransportRecordsBodyAndQuery(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		badHeader := strings.Replace(accountExchange, `"Accept": "application/json"`,
-			`"Accept": {"bogus": "x"}`, 1)
-		transport := selfTransport(t, badHeader)
-		selfSend(t, transport, selfRequest(t.Context(), t))
-		if problems := strings.Join(transport.problems(), "|"); !strings.Contains(problems, "header Accept expectation has unknown key bogus") {
-			t.Errorf("problems = %q", problems)
-		}
-	})
-	synctest.Test(t, func(t *testing.T) {
-		exchange := `{"id":"x1","request":{"method":"POST","path":"/search","query":{},` +
+		exchange := `{"id":"x1","request":{"method":"POST","path":"/search","query":{"page":"2"},` +
 			`"body":{"json":{"terms":["a"]}},"headers":{"required":{},"forbidden":[],"exactlyOnce":[]}},` +
 			`"reply":{"status":200}}`
 		transport := selfTransport(t, exchange)
 		req := selfRequest(t.Context(), t)
-		req.Method, req.Body = http.MethodPost, io.NopCloser(strings.NewReader(`{"terms":["a"]}garbage`))
-		req.ContentLength = int64(len(`{"terms":["a"]}garbage`))
+		req.Method, req.URL.Path, req.URL.RawQuery = http.MethodPost, "/s/self/v1.1/search", "page=2&term=a"
+		req.Body = io.NopCloser(strings.NewReader(`{"terms":["a"]}`))
+		req.ContentLength = int64(len(`{"terms":["a"]}`))
 		selfSend(t, transport, req)
-		if problems := strings.Join(transport.problems(), "|"); !strings.Contains(problems, "body isn't UTF-8 JSON") {
-			t.Errorf("problems = %q", problems)
+		record := asObject(transport.requests()[0])
+		terms, ok := asObject(record["body"])["terms"].([]any)
+		if !ok || len(terms) == 0 || asString(terms[0]) != "a" || !asBool(record["bodyPresent"]) {
+			t.Errorf("body = %s", show(record["body"]))
+		}
+		query := asList(record["query"])
+		if len(query) != 2 || asString(asList(query[0])[0]) != "page" || asString(asList(query[1])[0]) != "term" {
+			t.Errorf("query = %s", show(query))
 		}
 	})
+}
+
+// TestRunnerDecodeJSONRefusesTrailingData proves a body with trailing tokens
+// doesn't decode.
+func TestRunnerDecodeJSONRefusesTrailingData(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{`{} {}`, `{}x`, `{}[]`} {
 		if _, err := decodeJSON([]byte(text)); err == nil {
 			t.Errorf("decodeJSON accepted trailing data in %q", text)
@@ -166,24 +143,27 @@ func TestRunnerTransportRefusesMalformedHeaderExpectationsAndTrailingBodyData(t 
 	}
 }
 
-// TestRunnerTransportReportsUnexpectedAndUnconsumed covers the two ends of a
-// script.
-func TestRunnerTransportReportsUnexpectedAndUnconsumed(t *testing.T) {
+// TestRunnerTransportReportsUnexpected proves a request with no exchange is
+// recorded with a null exchange and answered with 418.
+func TestRunnerTransportReportsUnexpected(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		transport := selfTransport(t, accountExchange)
-		if got := transport.remaining(); got != 1 {
-			t.Fatalf("remaining = %d", got)
+		selfSend(t, transport, selfRequest(t.Context(), t))
+		response, err := transport.RoundTrip(selfRequest(t.Context(), t))
+		if err != nil {
+			t.Fatal(err)
 		}
-		problems := strings.Join(transport.problems(), "|")
-		if !strings.Contains(problems, "unconsumed exchanges: x1") {
-			t.Errorf("problems = %q", problems)
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusTeapot {
+			t.Errorf("status = %d", response.StatusCode)
 		}
-		for range 2 {
-			selfSend(t, transport, selfRequest(t.Context(), t))
+		requests := transport.requests()
+		if len(requests) != 2 {
+			t.Fatalf("requests = %v", requests)
 		}
-		if problems := strings.Join(transport.problems(), "|"); !strings.Contains(problems, "unexpected request GET /s/self/v1.1/account") {
-			t.Errorf("problems = %q", problems)
+		if asString(asObject(requests[0])["exchange"]) != "x1" || asObject(requests[1])["exchange"] != nil {
+			t.Errorf("requests = %s", show(requests))
 		}
 	})
 }
@@ -273,8 +253,15 @@ func TestRunnerTransportKeepsLimitsPerAttempt(t *testing.T) {
 		transport.setLimit(req2, 5*time.Second)
 		selfSend(t, transport, req1)
 		selfSend(t, transport, req2)
-		if problems := transport.problems(); len(problems) != 0 {
-			t.Errorf("problems = %v", problems)
+		requests := transport.requests()
+		if len(requests) != 2 {
+			t.Fatalf("requests = %v", requests)
+		}
+		if got, _ := asFloat(asObject(requests[0])["timeToHeaders"]); got != 2 {
+			t.Errorf("first timeToHeaders = %v", got)
+		}
+		if got, _ := asFloat(asObject(requests[1])["timeToHeaders"]); got != 5 {
+			t.Errorf("second timeToHeaders = %v", got)
 		}
 	})
 }
@@ -356,44 +343,20 @@ func TestRunnerTransportLanes(t *testing.T) {
 		send("POST", "/search", "k2")
 		send("GET", "/search/bbb", "")
 		send("GET", "/search/aaa", "")
-		if problems := transport.problems(); len(problems) != 0 {
-			t.Errorf("problems = %v", problems)
+		var exchanges []string
+		for _, raw := range transport.requests() {
+			exchanges = append(exchanges, asString(asObject(raw)["exchange"]))
+		}
+		if got := strings.Join(exchanges, ","); got != "a1,b1,b2,a2" {
+			t.Errorf("exchanges = %s", got)
 		}
 		if transport.laneByKey["k1"] != 1 || transport.laneByKey["k2"] != 2 {
 			t.Errorf("lanes = %v", transport.laneByKey)
 		}
+		if requests := transport.requests(); asObject(requests[1])["laneStartedAt"] == nil {
+			t.Errorf("a lane request has no laneStartedAt: %s", show(requests[1]))
+		}
 	})
-}
-
-// TestRunnerJSONEqualFollowsTheRequestTypes proves the body comparison:
-// number fields compare by value, integer fields only as integer tokens.
-func TestRunnerJSONEqualFollowsTheRequestTypes(t *testing.T) {
-	t.Parallel()
-	types := map[string]string{"/depth": "integer", "/latitude": "number"}
-	parse := func(text string) any {
-		value, err := decodeJSON([]byte(text))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return value
-	}
-	cases := []struct {
-		actual, expected string
-		want             bool
-	}{
-		{`{"latitude": 0}`, `{"latitude": 0.0}`, true},
-		{`{"depth": 2}`, `{"depth": 2}`, true},
-		{`{"depth": 2.0}`, `{"depth": 2}`, false},
-		{`{"other": 2.0}`, `{"other": 2}`, false},
-		{`{"a": true}`, `{"a": 1}`, false},
-		{`{"a": [1, 2]}`, `{"a": [1, 2]}`, true},
-		{`{"a": 1, "b": 2}`, `{"a": 1}`, false},
-	}
-	for _, test := range cases {
-		if got := jsonEqual(parse(test.actual), parse(test.expected), "", types); got != test.want {
-			t.Errorf("jsonEqual(%s, %s) = %v", test.actual, test.expected, got)
-		}
-	}
 }
 
 // TestRunnerManualClock proves the socket pass's clock: timers fire in

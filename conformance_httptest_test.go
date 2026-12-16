@@ -66,7 +66,7 @@ func (h *httptestHost) createSession(scenarioID, caseName string, _ float64) (js
 	h.mu.Unlock()
 	root := "/s/" + id
 	prefix := sessionPrefix(scenario, root)
-	transport, err := newScriptedTransport(scenario, prefix, apiKeyOf(scenario), time.Now())
+	transport, err := newScriptedTransport(scenario, prefix, time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -137,16 +137,23 @@ func (h *httptestHost) verdict(id string) (jsonObject, error) {
 	if session == nil {
 		return nil, fmt.Errorf("no session %s", id)
 	}
-	failures, unconsumed := session.transport.verdict()
-	failures = append(failures, session.redirected...)
 	out := jsonObject{"failures": []any{}, "unconsumed": []any{}, "unchecked": []any{}}
-	for _, text := range failures {
+	session.transport.mu.Lock()
+	redirected := append([]string(nil), session.redirected...)
+	session.transport.mu.Unlock()
+	for _, text := range redirected {
 		out["failures"] = append(asList(out["failures"]), text)
 	}
-	for _, text := range unconsumed {
-		out["unconsumed"] = append(asList(out["unconsumed"]), text)
-	}
 	return out, nil
+}
+
+// requests hands over the raw request trace of a session.
+func (h *httptestHost) requests(id string) []any {
+	session := h.session(id)
+	if session == nil {
+		return nil
+	}
+	return session.transport.requests()
 }
 
 // forget deletes a session.
@@ -159,13 +166,6 @@ func (h *httptestHost) forget(id string) {
 // connects reports no proxy CONNECT: the httptest host runs no proxy case.
 func (*httptestHost) connects(bool) ([]any, error) {
 	return nil, nil
-}
-
-// bind gives a session the run's resolver for $ref bindings.
-func (h *httptestHost) bind(id string, resolve func(string) (any, bool)) {
-	if session := h.session(id); session != nil {
-		session.transport.resolve = resolve
-	}
 }
 
 // ServeHTTP answers a request from its session's script.
@@ -224,14 +224,17 @@ func abortConnection(w http.ResponseWriter) {
 // every scenario that the socket pass runs, served by a Go [httptest.Server]
 // with the in-process matcher as its handler, in every matrix cell. It is not
 // reported in the results file.
-func TestConformanceThroughAnHTTPTestServer(t *testing.T) { //nolint:paralleltest // Scenarios set the process environment.
+func TestConformanceThroughAnHTTPTestServer(t *testing.T) { //nolint:paralleltest,gocognit // Scenarios set the process environment.
 	m := fixturesAvailable(t)
 	skips, err := loadSkips()
 	if err != nil {
 		t.Fatal(err)
 	}
 	host := newHTTPTestHost(t, m)
-	for _, item := range m.items() { //nolint:paralleltest // See above.
+	var mu sync.Mutex
+	observations := map[string]jsonObject{}
+	attempted := map[string]runItem{}
+	for _, item := range m.items() {
 		entry := item.entry
 		if entry.hasTag("wire-only") || entry.hasTag("in-process") || entry.hasTag("local") {
 			continue
@@ -240,18 +243,47 @@ func TestConformanceThroughAnHTTPTestServer(t *testing.T) { //nolint:paralleltes
 			continue
 		}
 		t.Run(item.key(), func(t *testing.T) {
-			result := runScenarioPass(t, item, "socket", host)
-			if entry.hasTag("negative-control") {
-				if result.status != "failed" {
-					t.Errorf("the negative control passed, but must fail on the socket pass: %s", result.status)
-				} else if !controlPattern(entry.controlKey).MatchString(result.reason) {
-					t.Errorf("the negative control's reason must open with %q: %s", entry.controlKey, result.reason)
-				}
+			observation, runErr := observeScenarioPass(t, item, "socket", host)
+			if runErr != nil {
+				t.Error(runErr)
 				return
 			}
-			if result.status == "failed" {
-				t.Error(result.reason)
-			}
+			mu.Lock()
+			observations[item.key()] = observation
+			attempted[item.key()] = item
+			mu.Unlock()
 		})
+	}
+	var results jsonObject
+	if len(observations) > 0 {
+		document, checkErr := checkObservationDocument(observations, "socket", "")
+		if checkErr != nil {
+			t.Errorf("check the httptest observations: %v", checkErr)
+		} else {
+			results = asObject(document["results"])
+		}
+	}
+	for _, item := range m.items() { //nolint:paralleltest // Only checks the results the subtests recorded.
+		entry := item.entry
+		if _, ran := attempted[item.key()]; !ran {
+			continue
+		}
+		entryJSON := asObject(results[item.key()])
+		if entryJSON == nil {
+			t.Errorf("%s: no result recorded", item.key())
+			continue
+		}
+		result := resultFromChecker(entryJSON)
+		if entry.hasTag("negative-control") {
+			if result.status != "failed" {
+				t.Errorf("%s: the negative control passed, but must fail on the socket pass: %s", item.key(), result.status)
+			} else if !controlPattern(entry.controlKey).MatchString(result.reason) {
+				t.Errorf("%s: the negative control's reason must open with %q: %s", item.key(), entry.controlKey, result.reason)
+			}
+			continue
+		}
+		if result.status == "failed" {
+			t.Errorf("%s: %s", item.key(), result.reason)
+		}
 	}
 }

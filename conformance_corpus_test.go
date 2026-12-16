@@ -318,66 +318,6 @@ func contractVersion() (string, error) {
 	return string(match[1]), nil
 }
 
-// names holds the Go symbols of the names table and the call forms.
-type names struct {
-	symbols   map[string]string
-	callForms map[string]string
-}
-
-// loadNames reads contract/names.json and contract/errors.json for Go.
-func loadNames() (*names, error) {
-	result := &names{symbols: map[string]string{}, callForms: map[string]string{}}
-	raw, err := readJSONFile(filepath.Join(conformanceDir, "contract", "names.json"))
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range asList(asObject(raw)["rows"]) {
-		object := asObject(row)
-		cell := asObject(asObject(object["cells"])[languageName])
-		if symbol := asString(cell["symbol"]); symbol != "" {
-			// The last dotted part: alsoasked.Client.PerformSearch is PerformSearch.
-			result.symbols[asString(object["id"])] = symbol[strings.LastIndex(symbol, ".")+1:]
-		}
-	}
-	errorsRaw, err := readJSONFile(filepath.Join(conformanceDir, "contract", "errors.json"))
-	if err != nil {
-		return nil, err
-	}
-	for name, forms := range asObject(asObject(errorsRaw)["callForms"]) {
-		if form := asString(asObject(forms)[languageName]); form != "" {
-			result.callForms[name] = form
-		}
-	}
-	return result, nil
-}
-
-// namesOnce loads the names a single time per test binary.
-var namesOnce = sync.OnceValues(loadNames)
-
-var placeholderPattern = regexp.MustCompile(`\{([A-Za-z]+(?:\.[A-Za-z0-9_]+)*)\}`)
-
-// fill replaces the {concept} and {call.name} placeholders of a message
-// part with this SDK's names and the given values.
-func fill(text string, values map[string]string) string {
-	table, err := namesOnce()
-	if err != nil {
-		return text
-	}
-	return placeholderPattern.ReplaceAllStringFunc(text, func(whole string) string {
-		name := whole[1 : len(whole)-1]
-		if value, ok := values[name]; ok {
-			return value
-		}
-		if form, ok := table.callForms[strings.TrimPrefix(name, "call.")]; ok && strings.HasPrefix(name, "call.") {
-			return fill(form, values)
-		}
-		if symbol, ok := table.symbols[name]; ok {
-			return symbol
-		}
-		return whole
-	})
-}
-
 // apiKeyOf is the API key a scenario's client sends, or "" without one.
 func apiKeyOf(scenario jsonObject) string {
 	client := asObject(scenario["client"])

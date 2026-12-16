@@ -20,8 +20,8 @@ import (
 )
 
 // defaultPasses are the passes that run when ALSOASKED_PASSES is unset: the
-// in-process one, which needs no Python, so every `go test` runs the
-// scenarios and a missing conformance directory fails CI.
+// in-process one, so every `go test` runs the scenarios and a missing
+// conformance directory fails CI.
 const defaultPasses = "in-process"
 
 // passSet is the passes ALSOASKED_PASSES selects: in-process, socket, and
@@ -52,11 +52,12 @@ func (p passSet) any() bool {
 // conformanceState is what the tests of one process share: the mock server
 // and the results.
 type conformanceState struct {
-	mu      sync.Mutex
-	server  *mockServer
-	startEr error
-	started bool
-	results map[string]*resultEntry
+	mu           sync.Mutex
+	server       *mockServer
+	startEr      error
+	started      bool
+	results      map[string]*resultEntry
+	observations map[string]map[string]jsonObject
 }
 
 // resultEntry is a results-file entry that the passes add to.
@@ -64,11 +65,15 @@ type resultEntry struct {
 	status        string
 	passes        []string
 	reason        string
+	note          string
 	notApplicable map[string]string
 	trace         jsonObject
 }
 
-var state = &conformanceState{results: map[string]*resultEntry{}}
+var state = &conformanceState{
+	results:      map[string]*resultEntry{},
+	observations: map[string]map[string]jsonObject{},
+}
 
 // mock starts the mock server on first use.
 func (s *conformanceState) mock() (*mockServer, error) {
@@ -106,7 +111,14 @@ func (e *resultEntry) merge(result runResult) {
 			e.status, e.reason = "skipped", result.reason
 		}
 	}
-	e.passes = append(e.passes, result.passes...)
+	for _, pass := range result.passes {
+		if !slices.Contains(e.passes, pass) {
+			e.passes = append(e.passes, pass)
+		}
+	}
+	if result.note != "" {
+		e.note = result.note
+	}
 	for pass, reason := range result.notApplicable {
 		if e.notApplicable == nil {
 			e.notApplicable = map[string]string{}
@@ -149,6 +161,9 @@ func TestMain(m *testing.M) {
 	asked := lookupEnv("ALSOASKED_PASSES") != "" || lookupEnv("ALSOASKED_RESULTS") != ""
 	if asked && !child {
 		_ = os.Remove(resultsPath())
+		for _, path := range observationFiles() {
+			_ = os.Remove(path)
+		}
 	}
 	code := m.Run()
 	state.mu.Lock()
@@ -171,6 +186,16 @@ func resultsPath() string {
 		return path
 	}
 	return filepath.Join(".cache", "conformance-results.json")
+}
+
+// observationFiles lists the raw-observation dumps the runner writes.
+func observationFiles() []string {
+	directory := filepath.Dir(resultsPath())
+	return []string{
+		observationsPath("in-process"),
+		observationsPath("socket"),
+		filepath.Join(directory, "conformance-observations-in-process-request.json"),
+	}
 }
 
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -257,6 +282,9 @@ func (e *resultEntry) toJSON() jsonObject {
 	}
 	if e.reason != "" {
 		out["reason"] = e.reason
+	}
+	if e.note != "" {
+		out["note"] = e.note
 	}
 	if e.trace != nil && e.status == "passed" {
 		out["trace"] = e.trace
@@ -369,7 +397,7 @@ func controlPattern(key string) *regexp.Regexp {
 
 // TestConformanceScenarios runs every scenario and case through the selected
 // passes.
-func TestConformanceScenarios(t *testing.T) { //nolint:paralleltest // Scenarios set the process environment and share the mock server.
+func TestConformanceScenarios(t *testing.T) { //nolint:paralleltest,gocognit // Scenarios set the process environment and share the mock server.
 	passes := selectedPasses()
 	if !passes.any() {
 		t.Skip("set ALSOASKED_PASSES (in-process, socket, wire) or run `mise run conformance`")
@@ -379,90 +407,112 @@ func TestConformanceScenarios(t *testing.T) { //nolint:paralleltest // Scenarios
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range m.items() { //nolint:paralleltest // Scenarios set the process environment and share the mock server.
+	var mu sync.Mutex
+	attempted := map[string]runItem{}
+	for _, item := range m.items() {
 		for _, pass := range passesOf(item.entry, passes) {
 			t.Run(item.key()+"/"+pass, func(t *testing.T) {
-				runScenarioTest(t, m, item, pass, skips)
+				key := item.key()
+				if reason, skipped := skips[key]; skipped {
+					state.record(key, runResult{status: "skipped", reason: reason})
+					t.Skip(reason)
+				}
+				if reason := unmetRequirement(m, pass, item.requires); reason != "" {
+					state.record(key, runResult{status: "passed", notApplicable: map[string]string{pass: reason}})
+					return
+				}
+				observation, runErr := observeOne(t, item, pass)
+				if runErr != nil {
+					state.record(key, failedResult(pass, runErr.Error()))
+				} else {
+					state.addObservation(pass, key, observation)
+				}
+				mu.Lock()
+				attempted[key] = item
+				mu.Unlock()
 			})
 		}
 	}
+	state.checkPass(t, "in-process")
+	state.checkPass(t, "socket")
+	for _, item := range m.items() { //nolint:paralleltest // Only checks the results the subtests recorded.
+		if _, ran := attempted[item.key()]; !ran {
+			continue
+		}
+		assertScenarioResult(t, item)
+	}
 }
 
-// runScenarioTest runs one scenario through one pass and records its
-// result.
-func runScenarioTest(t *testing.T, m *manifest, item runItem, pass string, skips map[string]string) {
+// assertScenarioResult fails the test for a result the central checker
+// recorded, keeping negative controls failing on their own expectation key.
+func assertScenarioResult(t *testing.T, item runItem) {
 	t.Helper()
 	key := item.key()
-	if reason, skipped := skips[key]; skipped {
-		state.record(key, runResult{status: "skipped", reason: reason})
-		t.Skip(reason)
-	}
-	if reason := unmetRequirement(m, pass, item.requires); reason != "" {
-		state.record(key, runResult{status: "passed", notApplicable: map[string]string{pass: reason}})
+	result, ok := state.resultSnapshot(key)
+	if !ok {
+		t.Errorf("%s: no result recorded", key)
 		return
 	}
-	result := runOne(t, item, pass)
-	state.record(key, result)
 	if item.entry.hasTag("negative-control") {
 		if result.status != "failed" {
-			t.Errorf("the negative control passed, but must fail on %s", item.entry.controlKey)
+			t.Errorf("%s: the negative control passed, but must fail on %s", key, item.entry.controlKey)
 		} else if !controlPattern(item.entry.controlKey).MatchString(result.reason) {
-			t.Errorf("the negative control's reason must open with %q: %s", item.entry.controlKey, result.reason)
+			t.Errorf("%s: the negative control's reason must open with %q: %s", key, item.entry.controlKey, result.reason)
 		}
 		return
 	}
 	if result.status == "failed" {
-		t.Error(result.reason)
+		t.Errorf("%s: %s", key, result.reason)
 	}
 }
 
-// runOne runs a scenario through a pass: in a child process when the stack
-// reads the scenario's environment once per process, else here.
-func runOne(t *testing.T, item runItem, pass string) runResult {
+// observeOne runs a scenario through a pass: in a child process when the
+// stack reads the scenario's environment once per process, else here.
+func observeOne(t *testing.T, item runItem, pass string) (jsonObject, error) {
 	t.Helper()
 	var server sessionServer
 	var mock *mockServer
 	if pass == "socket" {
 		var err error
 		if mock, err = state.mock(); err != nil {
-			return failedResult(pass, err.Error())
+			return nil, err
 		}
 		server = mock
 	}
-	scenario, err := loadScenario(item.entry, item.caseName)
-	if err != nil {
-		return failedResult(pass, err.Error())
+	if pass == "socket" {
+		scenario, err := loadScenario(item.entry, item.caseName)
+		if err != nil {
+			return nil, err
+		}
+		if needsOwnProcess(scenario) {
+			return runInChild(item, mock)
+		}
 	}
-	if pass == "socket" && needsOwnProcess(scenario) {
-		return runInChild(item, mock)
-	}
-	return runScenarioPass(t, item, pass, server)
+	return observeScenarioPass(t, item, pass, server)
 }
 
-// runScenarioPass runs a scenario in this process.
-func runScenarioPass(t *testing.T, item runItem, pass string, server sessionServer) runResult {
+// observeScenarioPass runs a scenario in this process and returns its raw
+// observation.
+func observeScenarioPass(t *testing.T, item runItem, pass string, server sessionServer) (observation jsonObject, err error) {
 	t.Helper()
-	r, err := newRunner(item, pass, server)
-	if err != nil {
-		return failedResult(pass, err.Error())
+	r, newErr := newRunner(item, pass, server)
+	if newErr != nil {
+		return nil, newErr
 	}
 	defer r.close()
 	r.setEnvironment(t)
 	if pass == "socket" {
 		return r.execute()
 	}
-	result := failedResult(pass, "the bubble ended without a result")
-	func() {
-		defer func() {
-			if recovered := recover(); recovered != nil {
-				result = failedResult(pass, panicText(recovered))
-			}
-		}()
-		synctest.Test(t, func(*testing.T) {
-			result = r.execute()
-		})
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			observation, err = nil, fmt.Errorf("%s", panicText(recovered))
+		}
 	}()
-	return result
+	synctest.Test(t, func(*testing.T) {
+		observation, err = r.execute()
+	})
+	return observation, err
 }
 
 // needsOwnProcess reports whether a scenario sets an environment variable
@@ -480,14 +530,14 @@ const childMarker = "ALSOASKED_CHILD_RESULT "
 
 // runInChild runs a socket-pass scenario in a fresh test process whose
 // environment carries the scenario's variables from the start.
-func runInChild(item runItem, server *mockServer) runResult {
+func runInChild(item runItem, server *mockServer) (jsonObject, error) {
 	scenario, err := loadScenario(item.entry, item.caseName)
 	if err != nil {
-		return failedResult("socket", err.Error())
+		return nil, err
 	}
 	executable, err := os.Executable()
 	if err != nil {
-		return failedResult("socket", err.Error())
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -503,10 +553,10 @@ func runInChild(item runItem, server *mockServer) runResult {
 	output, runErr := command.CombinedOutput()
 	for line := range strings.SplitSeq(string(output), "\n") {
 		if payload, found := strings.CutPrefix(line, childMarker); found {
-			return decodeChildResult(payload)
+			return decodeChildObservation(payload)
 		}
 	}
-	return failedResult("socket", fmt.Sprintf("the child test process printed no result (%v): %s", runErr, tail(string(output))))
+	return nil, fmt.Errorf("the child test process printed no result (%w): %s", runErr, tail(string(output)))
 }
 
 func tail(text string) string {
@@ -516,13 +566,20 @@ func tail(text string) string {
 	return text
 }
 
-func decodeChildResult(payload string) runResult {
+func decodeChildObservation(payload string) (jsonObject, error) {
 	decoded, err := decodeJSON([]byte(payload))
 	if err != nil {
-		return failedResult("socket", err.Error())
+		return nil, err
 	}
 	object := asObject(decoded)
-	return runResult{status: asString(object["status"]), passes: []string{"socket"}, reason: asString(object["reason"])}
+	if message := asString(object["error"]); message != "" {
+		return nil, fmt.Errorf("%s", message)
+	}
+	observation := asObject(object["observation"])
+	if observation == nil {
+		return nil, fmt.Errorf("the child test process printed no observation: %s", payload)
+	}
+	return observation, nil
 }
 
 // TestConformanceChild is the child process of runInChild; it does nothing
@@ -538,8 +595,12 @@ func TestConformanceChild(t *testing.T) { //nolint:paralleltest // It sets the p
 		if item.key() != key {
 			continue
 		}
-		result := runScenarioPass(t, item, "socket", server)
-		encoded, err := json.Marshal(jsonObject{"status": result.status, "reason": result.reason})
+		observation, runErr := observeScenarioPass(t, item, "socket", server)
+		payload := jsonObject{"observation": observation}
+		if runErr != nil {
+			payload = jsonObject{"error": runErr.Error()}
+		}
+		encoded, err := json.Marshal(payload)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -552,7 +613,7 @@ func TestConformanceChild(t *testing.T) { //nolint:paralleltest // It sets the p
 
 // TestConformanceWebhookVectors runs the webhook vectors in the forms Go
 // has.
-func TestConformanceWebhookVectors(t *testing.T) { //nolint:paralleltest // The results are shared.
+func TestConformanceWebhookVectors(t *testing.T) { //nolint:paralleltest,gocognit // The results are shared.
 	passes := selectedPasses()
 	if !passes.inProcess {
 		t.Skip("set ALSOASKED_PASSES=in-process or run `mise run conformance`")
@@ -562,45 +623,55 @@ func TestConformanceWebhookVectors(t *testing.T) { //nolint:paralleltest // The 
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range m.goVectors() { //nolint:paralleltest // The results are shared.
+	var mu sync.Mutex
+	attempted := map[string]bool{}
+	extra := map[string]map[string]jsonObject{}
+	var extraOrder []string
+	for _, name := range m.goVectors() {
 		t.Run(name, func(t *testing.T) {
 			key := "webhook-vector/" + name
 			if reason, skipped := skips[key]; skipped {
 				state.record(key, runResult{status: "skipped", reason: reason})
 				t.Skip(reason)
 			}
-			failures := runVectorForms(name)
-			result := runResult{status: "passed", passes: []string{"in-process"}}
-			if len(failures) > 0 {
-				result = failedResult("in-process", failures...)
+			vector, loadErr := loadVector(name)
+			if loadErr != nil {
+				state.record(key, failedResult("in-process", loadErr.Error()))
+			} else if forms := vectorForms(vector); len(forms) == 0 {
+				state.record(key, failedResult("in-process", "the vector has no raw or request form"))
+			} else {
+				state.addObservation("in-process", key, observeVector(vector, forms[0]))
+				for _, form := range forms[1:] {
+					mu.Lock()
+					if extra[form] == nil {
+						extra[form] = map[string]jsonObject{}
+						extraOrder = append(extraOrder, form)
+					}
+					extra[form][key] = observeVector(vector, form)
+					mu.Unlock()
+				}
 			}
-			state.record(key, result)
-			for _, failure := range failures {
-				t.Error(failure)
-			}
+			mu.Lock()
+			attempted[name] = true
+			mu.Unlock()
 		})
 	}
-}
-
-// runVectorForms runs a vector through each form Go has and returns what
-// differs.
-func runVectorForms(name string) []string {
-	vector, err := loadVector(name)
-	if err != nil {
-		return []string{err.Error()}
+	state.checkPass(t, "in-process")
+	for _, form := range extraOrder {
+		state.checkExtra(t, "in-process-"+form, "in-process", extra[form])
 	}
-	if !forGo(asStrings(vector["onlyFor"])) {
-		return nil
-	}
-	forms := vectorForms(vector)
-	if len(forms) == 0 {
-		return []string{"the vector has no raw or request form"}
-	}
-	var failures []string
-	for _, form := range forms {
-		for _, failure := range checkVector(vector, playVector(vector, form)) {
-			failures = append(failures, form+": "+failure)
+	for _, name := range m.goVectors() { //nolint:paralleltest // Only checks the results the subtests recorded.
+		if !attempted[name] {
+			continue
+		}
+		key := "webhook-vector/" + name
+		result, ok := state.resultSnapshot(key)
+		if !ok {
+			t.Errorf("%s: no result recorded", key)
+			continue
+		}
+		if result.status == "failed" {
+			t.Errorf("%s: %s", key, result.reason)
 		}
 	}
-	return failures
 }

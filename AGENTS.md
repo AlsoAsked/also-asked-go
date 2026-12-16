@@ -32,5 +32,7 @@
   `WithWebhookNowForTesting`, `ClientBaseURL`, `ResolvedDefaults` and `SDKVersion`, built on `withSeams`,
   `withWebhookNow` and `cfg`). A skip goes in
   `conformance-skips.json` with its reason, and is forbidden from 1.0.0.
+  The runner dumps raw observations to `.cache/conformance-observations-<pass>.json` and lets
+  `conformance/tools/check_observations.py` (through `python3`) produce the results entries.
 - `CHANGELOG.md` is for people skimming a release: one short line per change, saying what changed for the user,
   with no edge cases, mechanism or test detail.

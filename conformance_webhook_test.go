@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	alsoasked "github.com/AlsoAsked/also-asked-go"
@@ -33,14 +32,11 @@ func vectorHeaders(vector jsonObject) http.Header {
 	return headerFromPairs(vector["headers"])
 }
 
-// chunkReader hands a body out in fixed chunks and records how much was
-// read.
+// chunkReader hands a body out in fixed chunks.
 type chunkReader struct {
-	data       []byte
-	chunk      int
-	offset     int
-	chunksRead int
-	closed     bool
+	data   []byte
+	chunk  int
+	offset int
 }
 
 // Read returns the next chunk.
@@ -51,22 +47,18 @@ func (r *chunkReader) Read(p []byte) (int, error) {
 	end := min(r.offset+min(r.chunk, len(p)), len(r.data))
 	n := copy(p, r.data[r.offset:end])
 	r.offset += n
-	r.chunksRead++
 	return n, nil
 }
 
-// Close records that the reader was cancelled.
-func (r *chunkReader) Close() error {
-	r.closed = true
+// Close ends the reader.
+func (*chunkReader) Close() error {
 	return nil
 }
 
 // vectorOutcome is what verifying a vector produced.
 type vectorOutcome struct {
-	event      *alsoasked.WebhookEvent
-	err        error
-	chunksRead int
-	cancelled  bool
+	event *alsoasked.WebhookEvent
+	err   error
 }
 
 // webhookMoment is a vector's clock: its `now` as given, fractions
@@ -125,84 +117,27 @@ func verifyVector(vector jsonObject, form string, body []byte, moment time.Time)
 		}
 	}
 	outcome.event, outcome.err = alsoasked.VerifyWebhookRequest(request, key, options...)
-	outcome.chunksRead, outcome.cancelled = reader.chunksRead, reader.closed
 	return outcome
 }
 
-// checkVector returns what differs between a vector's outcome and its
-// expectation.
-func checkVector(vector jsonObject, outcome vectorOutcome) []string {
+// observeVector records one form of a webhook vector as the central checker
+// reads it.
+func observeVector(vector jsonObject, form string) jsonObject {
+	outcome := playVector(vector, form)
 	expected := asObject(vector["expect"])
-	if failures := checkVectorExpectedKeys(expected); len(failures) > 0 {
-		return failures
+	var wanted jsonObject
+	if errorWanted, ok := expected["error"]; ok {
+		wanted = jsonObject{"error": errorWanted}
+	} else {
+		wanted = jsonObject{"value": expected["event"]}
 	}
-	if want, ok := expected["event"]; ok {
-		if outcome.err != nil {
-			return []string{fmt.Sprintf("event: got %s: %s", errorClass(outcome.err), safeError(outcome.err))}
-		}
-		if outcome.event == nil {
-			return []string{"event: the call returned neither an event nor an error"}
-		}
-		failures := mismatches(dumpEvent(outcome.event), want, "event")
-		failures = append(failures, checkReads(vector, outcome)...)
-		if problem := checkSecretsAbsent(
-			asObject(want)["secretsAbsent"], valueForms(outcome.event), []string{asString(vector["signingKey"])},
-		); problem != "" {
-			failures = append(failures, "event: secretsAbsent: "+problem)
-		}
-		return failures
+	var observed jsonObject
+	if outcome.err != nil {
+		observed = observeError(outcome.err, wanted)
+	} else {
+		observed = observeValue(outcome.event, wanted)
 	}
-	if outcome.err == nil {
-		return []string{fmt.Sprintf("error: expected %s, got an event", asString(asObject(expected["error"])["class"]))}
-	}
-	var failures []string
-	want := asObject(expected["error"])
-	dump := dumpError(outcome.err)
-	if dump["class"] != asString(want["class"]) {
-		failures = append(failures, fmt.Sprintf("error: class %v != %s", dump["class"], asString(want["class"])))
-	}
-	if reason, ok := want["reason"]; ok && dump["reason"] != reason {
-		failures = append(failures, fmt.Sprintf("error: reason %v != %v", dump["reason"], reason))
-	}
-	if retryable, ok := want["retryable"]; ok && dump["retryable"] != retryable {
-		failures = append(failures, fmt.Sprintf("error: retryable %v != %v", dump["retryable"], retryable))
-	}
-	for _, text := range asStrings(want["messageContains"]) {
-		if !strings.Contains(asString(dump["message"]), fill(text, nil)) {
-			failures = append(failures, fmt.Sprintf("error: message lacks %q", text))
-		}
-	}
-	failures = append(failures, checkReads(vector, outcome)...)
-	if problem := checkSecretsAbsent(
-		want["secretsAbsent"], errorForms(outcome.err), []string{asString(vector["signingKey"])},
-	); problem != "" {
-		failures = append(failures, "error: secretsAbsent: "+problem)
-	}
-	return failures
-}
-
-// checkVectorExpectedKeys refuses an expectation key the checker doesn't know.
-func checkVectorExpectedKeys(expected jsonObject) []string {
-	for key := range expected {
-		if key != "event" && key != "error" {
-			return []string{"unknown expectation key " + key}
-		}
-	}
-	return nil
-}
-
-// checkReads checks how much of the body was read and whether the reader
-// was cancelled.
-func checkReads(vector jsonObject, outcome vectorOutcome) []string {
-	reads := asObject(vector["reads"])
-	var failures []string
-	if asBool(reads["cancelled"]) && !outcome.cancelled {
-		failures = append(failures, "reads: the body was not cancelled")
-	}
-	if limit, ok := asInt(reads["maxChunksRead"]); ok && outcome.chunksRead > limit {
-		failures = append(failures, fmt.Sprintf("reads: %d chunks read, over %d", outcome.chunksRead, limit))
-	}
-	return failures
+	return jsonObject{"kind": "vector", "pass": "in-process", "outcome": observed}
 }
 
 // vectorForms lists the forms of a vector that the Go API has: raw and

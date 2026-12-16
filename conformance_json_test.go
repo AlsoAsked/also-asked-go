@@ -8,8 +8,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"strconv"
-	"strings"
 	"time"
 )
 
@@ -121,12 +119,6 @@ func asInt(v any) (int, bool) {
 	return int(value), true
 }
 
-// isIntegerLiteral reports whether a JSON number is written as an integer
-// token.
-func isIntegerLiteral(number json.Number) bool {
-	return !strings.ContainsAny(number.String(), ".eE")
-}
-
 // has reports whether the object has the key.
 func has(object jsonObject, key string) bool {
 	_, ok := object[key]
@@ -151,8 +143,15 @@ func secondsOf(seconds float64) time.Duration {
 	return time.Duration(math.Round(seconds * float64(time.Second)))
 }
 
-// formatSeconds writes a duration as the contract's seconds, without
-// noise.
-func formatSeconds(d time.Duration) string {
-	return strconv.FormatFloat(d.Seconds(), 'f', -1, 64)
+// show renders a value for a failure reason, short enough to read.
+func show(value any) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Sprintf("%v", value)
+	}
+	text := string(encoded)
+	if len(text) > 200 {
+		return text[:200] + "..."
+	}
+	return text
 }

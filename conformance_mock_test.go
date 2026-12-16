@@ -35,9 +35,12 @@ type sessionServer interface {
 	verdict(id string) (jsonObject, error)
 	forget(id string)
 	connects(reset bool) ([]any, error)
-	// bind gives the session the resolver of the run's $ref bindings, which
-	// the mock server resolves from the requests it saw.
-	bind(id string, resolve func(ref string) (any, bool))
+}
+
+// requestTracer is a server that can hand over the raw request trace of one
+// of its sessions, which the Go httptest host records.
+type requestTracer interface {
+	requests(id string) []any
 }
 
 // mockServer is the conformance repository's mock server, started once per
@@ -50,9 +53,6 @@ type mockServer struct {
 	stderr *bytes.Buffer
 }
 
-// bind does nothing: the mock server resolves bindings itself.
-func (*mockServer) bind(string, func(string) (any, bool)) {}
-
 // newControlClient is the HTTP client of the control routes; it never uses
 // a proxy.
 func newControlClient() *http.Client {
@@ -62,10 +62,7 @@ func newControlClient() *http.Client {
 // startMockServer starts mock/server.py with the Python of
 // ALSOASKED_MOCK_PYTHON or python3, on a free loopback port.
 func startMockServer() (*mockServer, error) {
-	python := lookupEnv("ALSOASKED_MOCK_PYTHON")
-	if python == "" {
-		python = "python3"
-	}
+	python := pythonBinary()
 	if err := os.MkdirAll(".cache", 0o750); err != nil {
 		return nil, fmt.Errorf("create .cache: %w", err)
 	}
@@ -105,6 +102,15 @@ func startMockServer() (*mockServer, error) {
 	}
 	server.stop()
 	return nil, errors.New("the mock server didn't write its port")
+}
+
+// pythonBinary is the Python the runner's tools use: ALSOASKED_MOCK_PYTHON,
+// or python3.
+func pythonBinary() string {
+	if python := lookupEnv("ALSOASKED_MOCK_PYTHON"); python != "" {
+		return python
+	}
+	return "python3"
 }
 
 // stop kills the server and removes its directory.

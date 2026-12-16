@@ -264,14 +264,29 @@ func dumpValue(value any) any {
 	case nil:
 		return nil
 	case *alsoasked.Search:
+		if typed == nil {
+			return nil
+		}
 		return dumpSearch(typed)
 	case *alsoasked.SearchPage:
+		if typed == nil {
+			return nil
+		}
 		return dumpPage(typed)
 	case *alsoasked.Account:
+		if typed == nil {
+			return nil
+		}
 		return dumpAccount(typed)
 	case *alsoasked.WebhookEvent:
+		if typed == nil {
+			return nil
+		}
 		return dumpEvent(typed)
 	case *alsoasked.ResponseMeta:
+		if typed == nil {
+			return nil
+		}
 		return dumpMeta(typed)
 	case []*alsoasked.SearchSummary:
 		out := make([]any, 0, len(typed))
@@ -506,6 +521,11 @@ func safeError(err error) (text string) {
 		}
 	}()
 	return err.Error()
+}
+
+// describeError names an error's class and message.
+func describeError(err error) string {
+	return errorClass(err) + ": " + safeError(err)
 }
 
 // printForms are the %v, %+v and %#v forms of a value.

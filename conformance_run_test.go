@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
-	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -229,7 +227,7 @@ func (r *runner) runCall(client *alsoasked.Client, call jsonObject, cancels map[
 	rawArgs := asObject(call["args"])
 	resolved, err := resolveBindings(rawArgs, r.resolveRef)
 	if err != nil {
-		out.err = err
+		out.bindingErr = err
 		return out
 	}
 	args := asObject(resolved)
@@ -319,125 +317,105 @@ func (r *runner) stepIDs() []string {
 	return ids
 }
 
-// execute runs the scenario and returns its results entry. In process it
+// execute runs the scenario and returns its raw observation. In process it
 // runs inside a synctest bubble.
-func (r *runner) execute() (result runResult) {
+func (r *runner) execute() (observation jsonObject, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			result = failedResult(r.pass, panicText(recovered))
+			observation, err = nil, errors.New(panicText(recovered))
 		}
 	}()
 	if err := r.begin(); err != nil {
-		return failedResult(r.pass, err.Error())
+		return nil, err
+	}
+	if rawExpected, hasConstruct := r.expected["construct"]; hasConstruct {
+		expected := asObject(rawExpected)
+		client, buildErr := r.buildClient()
+		construct := observeConstruct(expected, client, buildErr)
+		if buildErr != nil || has(expected, "error") {
+			return jsonObject{"kind": "scenario", "pass": r.pass, "construct": construct}, nil
+		}
+		return r.observeSteps(client, construct)
 	}
 	client, buildErr := r.buildClient()
-	failures, stop := r.constructFailures(client, buildErr)
-	if stop {
-		return r.finish(failures, 0)
+	if buildErr != nil {
+		return nil, fmt.Errorf("unexpected construction error: %s", describeError(buildErr))
 	}
+	return r.observeSteps(client, nil)
+}
+
+// observeSteps plays the scenario's steps and records the raw observation.
+func (r *runner) observeSteps(client *alsoasked.Client, construct jsonObject) (jsonObject, error) {
+	startedAt := r.clock.elapsed()
 	realStart := time.Now()
 	r.playSteps(client)
-	elapsed := r.clock.elapsed()
-	var wall time.Duration
-	if r.socket {
-		wall = time.Since(realStart)
-	}
-	failures = append(failures, r.checkPlayed(elapsed, wall)...)
-	return r.finish(failures, elapsed)
-}
-
-// finish adds the checks of the transport and the server and builds the
-// result.
-func (r *runner) finish(failures []string, elapsed time.Duration) runResult {
-	failures = append(failures, r.keys.failures()...)
+	elapsed := r.clock.elapsed() - startedAt
+	realTime := time.Since(realStart)
 	r.mu.Lock()
-	failures = append(failures, r.failed...)
+	failures := append([]string(nil), r.failed...)
 	r.mu.Unlock()
-	if r.transport != nil {
-		failures = append(failures, r.transport.problems()...)
-	}
-	if r.session != "" {
-		failures = append(failures, r.serverFailures()...)
-	}
 	if len(failures) > 0 {
-		return failedResult(r.pass, failures...)
+		return nil, errors.New(strings.Join(failures, "; "))
 	}
-	result := runResult{status: "passed", passes: []string{r.pass}}
-	if r.transport != nil {
-		result.trace = r.trace(elapsed)
-	}
-	return result
-}
-
-// serverFailures asks the mock server for its verdict: the wire-level checks
-// it ran itself.
-func (r *runner) serverFailures() []string {
-	verdict, err := r.server.verdict(r.session)
-	if err != nil {
-		return []string{err.Error()}
-	}
-	var failures []string
-	for _, text := range asStrings(verdict["failures"]) {
-		// "exchange x1: method GET, expected DELETE" reads "method GET, ...".
-		if _, rest, found := strings.Cut(strings.TrimPrefix(text, "exchange "), ": "); found && strings.HasPrefix(text, "exchange ") {
-			text = rest
-		}
-		failures = append(failures, text)
-	}
-	if unconsumed := asList(verdict["unconsumed"]); len(unconsumed) > 0 {
-		failures = append(failures, "unconsumed "+show(unconsumed))
-	}
-	var unchecked []string
-	for _, item := range asStrings(verdict["unchecked"]) {
-		if !strings.Contains(item, "the reset comes before it is read") && !strings.Contains(item, "(checked in process)") {
-			unchecked = append(unchecked, item)
-		}
-	}
-	if len(unchecked) > 0 {
-		failures = append(failures, "unchecked "+show(unchecked))
-	}
-	if r.expected["proxySawConnect"] == "record" {
-		connects, connectErr := r.server.connects(false)
-		if connectErr != nil {
-			return append(failures, connectErr.Error())
-		}
-		if len(connects) == 0 {
-			failures = append(failures, "proxySawConnect: the proxy saw no CONNECT, so the SDK's default client ignored HTTPS_PROXY")
-		}
-	}
-	return failures
-}
-
-// trace is the normalised in-process trace of a run that passed.
-func (r *runner) trace(elapsed time.Duration) jsonObject {
-	round := func(d time.Duration) float64 { return math.Round(d.Seconds()*100) / 100 }
-	r.transport.mu.Lock()
-	log := append([]loggedRequest(nil), r.transport.log...)
-	laneStart := maps.Clone(r.transport.laneStart)
-	origin := r.transport.origin
-	r.transport.mu.Unlock()
-	requests := make([]any, 0, len(log))
-	for _, entry := range log {
-		from := origin
-		if entry.lane != 0 {
-			from = laneStart[entry.lane]
-		}
-		requests = append(requests, jsonObject{"request": entry.request, "at": round(entry.at.Sub(from))})
-	}
+	expectedSteps := asObject(r.expected["steps"])
 	steps := jsonObject{}
 	for _, id := range r.stepIDs() {
+		r.mu.Lock()
 		out := r.steps[id]
-		switch {
-		case out == nil:
+		r.mu.Unlock()
+		if out == nil {
 			continue
-		case out.err == nil:
-			steps[id] = jsonObject{"ok": true}
-		case out.cancelled && errors.Is(out.err, context.Canceled):
-			steps[id] = jsonObject{"cancelled": true}
-		default:
-			dump := dumpError(out.err)
-			steps[id] = jsonObject{"error": dump["class"], "retryable": dump["retryable"], "attempts": dump["attempts"]}
+		}
+		steps[id] = observeOutcome(out, asObject(expectedSteps[id]))
+	}
+	observation := jsonObject{
+		"kind":      "scenario",
+		"pass":      r.pass,
+		"steps":     steps,
+		"startedAt": startedAt.Seconds(),
+		"elapsed":   elapsed.Seconds(),
+		"keysAsked": r.keys.count(),
+	}
+	if construct != nil {
+		observation["construct"] = construct
+	}
+	if r.socket {
+		observation["realTime"] = realTime.Seconds()
+	}
+	if r.transport != nil {
+		observation["requests"] = r.transport.requests()
+	}
+	if r.session != "" {
+		verdict, err := r.server.verdict(r.session)
+		if err != nil {
+			return nil, err
+		}
+		observation["server"] = jsonObject{
+			"failures":   listOrEmpty(verdict["failures"]),
+			"unconsumed": listOrEmpty(verdict["unconsumed"]),
+			"unchecked":  listOrEmpty(verdict["unchecked"]),
 		}
 	}
-	return jsonObject{"elapsed": round(elapsed), "requests": requests, "steps": steps}
+	if tracer, ok := r.server.(requestTracer); ok && r.session != "" {
+		if requests := tracer.requests(r.session); requests != nil {
+			observation["requests"] = requests
+		}
+	}
+	if r.expected["proxySawConnect"] == "record" {
+		connects, err := r.server.connects(false)
+		if err != nil {
+			return nil, err
+		}
+		observation["proxySawConnect"] = len(connects) > 0
+	}
+	return observation, nil
+}
+
+// listOrEmpty returns a JSON list, or an empty one when the value isn't a
+// list.
+func listOrEmpty(value any) []any {
+	if list := asList(value); list != nil {
+		return list
+	}
+	return []any{}
 }
