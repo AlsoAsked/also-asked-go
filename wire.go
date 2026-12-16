@@ -74,7 +74,7 @@ func integerLiteral(b []byte) (int64, bool) {
 // int32Literal reads a JSON number that holds an integer in int32.
 func int32Literal(b []byte) (int64, bool) {
 	n, ok := integerLiteral(b)
-	if !ok || n < -(1<<31) || n > 1<<31-1 {
+	if !ok || n < -(1<<31) || n >= 1<<31 {
 		return 0, false
 	}
 	return n, true
@@ -157,7 +157,7 @@ func (i *lenInt) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// lenInt32 is a JSON number that holds an int32 integer; anything else is not ok.
+// lenInt32 is an int32 JSON number; anything else is not ok.
 type lenInt32 struct {
 	n  int64
 	ok bool

@@ -12,8 +12,9 @@ import (
 
 // assertNoKey fails when err, in its message, fields or any string/debug/JSON
 // form, still holds the API key.
-func assertNoKey(t *testing.T, err error, key string) {
+func assertNoKey(t *testing.T, err error) {
 	t.Helper()
+	const key = sandboxKey
 	for _, form := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
 		if text := fmt.Sprintf(form, err); strings.Contains(text, key) {
 			t.Errorf("the error form %s leaks the key: %s", form, text)
@@ -26,6 +27,8 @@ func assertNoKey(t *testing.T, err error, key string) {
 
 // TestServerEchoedAPIKeyIsRedactedInErrors checks that server-controlled error
 // text, headers and bodies echoing the API key are scrubbed to [redacted].
+//
+//nolint:gocognit // one branch per echoed field
 func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 	t.Parallel()
 	const key = sandboxKey
@@ -38,7 +41,7 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 			stack := &fakeStack{script: []reply0{jsonReply(http.StatusUnprocessableEntity, body,
 				"X-Request-Id", "req_"+key, "CF-Ray", "ray_"+key)}}
 			_, err := newUnitClient(t, stack).GetAccount(t.Context())
-			assertNoKey(t, err, key)
+			assertNoKey(t, err)
 			apiErr, ok := errors.AsType[*APIError](err)
 			if !ok || len(apiErr.FieldErrors) != 1 || apiErr.FieldErrors[0].Field == nil {
 				t.Fatalf("err = %+v", err)
@@ -61,7 +64,7 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 			stack := &fakeStack{script: []reply0{jsonReply(http.StatusMethodNotAllowed, body,
 				"Allow", "GET, "+key)}}
 			_, err := newUnitClient(t, stack).GetAccount(t.Context())
-			assertNoKey(t, err, key)
+			assertNoKey(t, err)
 			apiErr, ok := errors.AsType[*APIError](err)
 			if !ok || strings.Contains(apiErr.Allow, key) || !strings.Contains(apiErr.Allow, redactedSecret) {
 				t.Errorf("err = %+v", err)
@@ -75,7 +78,7 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 			stack := &fakeStack{script: []reply0{jsonReply(http.StatusBadRequest,
 				`{"status":"odd-`+key+`","message":"echo `+key+`"}`)}}
 			_, err := newUnitClient(t, stack).GetAccount(t.Context())
-			assertNoKey(t, err, key)
+			assertNoKey(t, err)
 			apiErr, ok := errors.AsType[*APIError](err)
 			if !ok || strings.Contains(apiErr.Type, key) || !strings.Contains(apiErr.Type, redactedSecret) {
 				t.Errorf("err = %+v", err)
@@ -87,11 +90,13 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			t.Helper()
 			body := `{"message":"echo ` + key + `"}`
-			stack := &fakeStack{script: []reply0{{status: http.StatusNotFound,
+			stack := &fakeStack{script: []reply0{{
+				status: http.StatusNotFound,
 				header: http.Header{"Content-Type": {"application/json; note=" + key}},
-				body:   body}}}
+				body:   body,
+			}}}
 			_, err := newUnitClient(t, stack).GetAccount(t.Context())
-			assertNoKey(t, err, key)
+			assertNoKey(t, err)
 			apiErr, ok := errors.AsType[*APIError](err)
 			if !ok || strings.Contains(apiErr.BodyExcerpt, key) || strings.Contains(apiErr.ContentType, key) ||
 				!strings.Contains(apiErr.BodyExcerpt, redactedSecret) ||
@@ -105,11 +110,13 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			t.Helper()
 			location := "https://elsewhere.example/" + key
-			stack := &fakeStack{script: []reply0{{status: http.StatusFound,
+			stack := &fakeStack{script: []reply0{{
+				status: http.StatusFound,
 				header: http.Header{"Location": {location}, "Content-Type": {"text/html; note=" + key}},
-				body:   "moved to " + location}}}
+				body:   "moved to " + location,
+			}}}
 			_, err := newUnitClient(t, stack).GetAccount(t.Context())
-			assertNoKey(t, err, key)
+			assertNoKey(t, err)
 			unexpected, ok := errors.AsType[*UnexpectedResponseError](err)
 			if !ok || strings.Contains(unexpected.Location, key) || strings.Contains(unexpected.BodyExcerpt, key) ||
 				strings.Contains(unexpected.ContentType, key) ||
@@ -126,12 +133,12 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 			body := `{"status":"odd-` + key + `","message":"echo ` + key + `"}`
 			stack := &fakeStack{script: []reply0{jsonReply(http.StatusInternalServerError, body)}}
 			_, err := newUnitClient(t, stack, WithMaxRetries(0)).StartSearch(t.Context(), []string{"coffee"}, nil)
-			assertNoKey(t, err, key)
+			assertNoKey(t, err)
 			unknown, ok := errors.AsType[*SearchOutcomeUnknownError](err)
 			if !ok || unknown.Cause == nil {
 				t.Fatalf("err = %+v", err)
 			}
-			assertNoKey(t, unknown.Cause, key)
+			assertNoKey(t, unknown.Cause)
 			if !strings.Contains(unknown.Cause.Error(), redactedSecret) {
 				t.Errorf("cause = %v", unknown.Cause)
 			}
@@ -145,7 +152,7 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 				`{"question":"` + key + `","answer_href":"https://example.test/` + key + `"}]}]}`
 			stack := &fakeStack{script: []reply0{jsonReply(http.StatusOK, body)}}
 			_, err := newUnitClient(t, stack).WaitForSearch(t.Context(), "abc", WithWaitTimeout(0))
-			assertNoKey(t, err, key)
+			assertNoKey(t, err)
 			timedOut, ok := errors.AsType[*SearchWaitTimeoutError](err)
 			if !ok || timedOut.LastSearch == nil || len(timedOut.LastSearch.Queries) != 1 {
 				t.Fatalf("err = %+v", err)
@@ -165,7 +172,7 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 			stack := &fakeStack{script: []reply0{jsonReply(http.StatusOK, "not json "+key,
 				"Content-Encoding", "br-"+key)}}
 			_, err := newUnitClient(t, stack).GetAccount(t.Context())
-			assertNoKey(t, err, key)
+			assertNoKey(t, err)
 			unexpected, ok := errors.AsType[*UnexpectedResponseError](err)
 			if !ok || strings.Contains(unexpected.BodyExcerpt, key) ||
 				!strings.Contains(unexpected.BodyExcerpt, redactedSecret) {
@@ -235,6 +242,8 @@ func TestRedactionHelpers(t *testing.T) {
 
 // TestShortAPIKeyDoesNotRewriteSuccessfulResponses checks that a short custom
 // key such as "1" or "a" never rewrites a successful body or its metadata.
+//
+//nolint:gocognit // one branch per short key
 func TestShortAPIKeyDoesNotRewriteSuccessfulResponses(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{"1", "a"} {

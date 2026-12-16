@@ -56,6 +56,8 @@ func TestLenientInt32IntegersUseTheDeclaredRange(t *testing.T) {
 // decodes like a missing field; integral JSON numbers in an integer field and
 // finite numbers in coordinates decode normally; and id still fails when it
 // is missing, null or not a string.
+//
+//nolint:gocognit // one branch per scalar rule
 func TestWrongTypedResponseScalarsDecodeLikeMissing(t *testing.T) {
 	t.Parallel()
 	depth := func(body string) *int {
@@ -112,17 +114,17 @@ func TestWrongTypedResponseScalarsDecodeLikeMissing(t *testing.T) {
 	for form, want := range map[string]int64{
 		"52": 52, "52.0": 52, "1.1e2": 110, "-9223372036854775808": -9223372036854775808,
 	} {
-		account, err := readAccount([]byte(`{"id":"acc","credits":`+form+`}`), nil)
-		if err != nil || account.Credits != want {
-			t.Errorf("credits %s = %+v, err = %v", form, account, err)
+		account, readErr := readAccount([]byte(`{"id":"acc","credits":`+form+`}`), nil)
+		if readErr != nil || account.Credits != want {
+			t.Errorf("credits %s = %+v, err = %v", form, account, readErr)
 		}
 	}
 	for name, form := range map[string]string{
 		"fraction": "52.5", "out of int64": "9223372036854775808", "string": `"52"`, "bool": "true", "null": "null",
 	} {
-		account, err := readAccount([]byte(`{"id":"acc","credits":`+form+`}`), nil)
-		if err != nil || account.Credits != 0 {
-			t.Errorf("credits with %s = %+v, err = %v", name, account, err)
+		account, readErr := readAccount([]byte(`{"id":"acc","credits":`+form+`}`), nil)
+		if readErr != nil || account.Credits != 0 {
+			t.Errorf("credits with %s = %+v, err = %v", name, account, readErr)
 		}
 	}
 	// Coordinates accept finite JSON numbers; a wrong-typed or non-finite half
@@ -135,28 +137,28 @@ func TestWrongTypedResponseScalarsDecodeLikeMissing(t *testing.T) {
 		`{"id":"a","latitude":null,"longitude":0}`:     nil,
 		`{"id":"a","latitude":1e999,"longitude":0}`:    nil,
 	} {
-		search, err := readSearch([]byte(body), nil)
-		if err != nil {
-			t.Errorf("%s: %v", body, err)
+		decoded, readErr := readSearch([]byte(body), nil)
+		if readErr != nil {
+			t.Errorf("%s: %v", body, readErr)
 			continue
 		}
 		if want == nil {
-			if search.Coordinates != nil {
-				t.Errorf("%s: coordinates = %+v, want nil", body, search.Coordinates)
+			if decoded.Coordinates != nil {
+				t.Errorf("%s: coordinates = %+v, want nil", body, decoded.Coordinates)
 			}
-		} else if search.Coordinates == nil || *search.Coordinates != *want {
-			t.Errorf("%s: coordinates = %+v, want %+v", body, search.Coordinates, want)
+		} else if decoded.Coordinates == nil || *decoded.Coordinates != *want {
+			t.Errorf("%s: coordinates = %+v, want %+v", body, decoded.Coordinates, want)
 		}
 	}
 	// id still fails if it is missing, null or not a string.
 	for _, body := range []string{`{}`, `{"id":null}`, `{"id":5}`, `{"id":true}`, `{"id":["a"]}`} {
-		if _, err := readSearch([]byte(body), nil); !errors.Is(err, errDecode) {
-			t.Errorf("%s decoded: err = %v", body, err)
+		if _, readErr := readSearch([]byte(body), nil); !errors.Is(readErr, errDecode) {
+			t.Errorf("%s decoded: err = %v", body, readErr)
 		}
 	}
 	for _, body := range []string{`{}`, `{"id":null}`, `{"id":5}`} {
-		if _, err := readAccount([]byte(body), nil); !errors.Is(err, errDecode) {
-			t.Errorf("account %s decoded: err = %v", body, err)
+		if _, readErr := readAccount([]byte(body), nil); !errors.Is(readErr, errDecode) {
+			t.Errorf("account %s decoded: err = %v", body, readErr)
 		}
 	}
 	// Wrong-typed non-integer scalars default like missing fields.

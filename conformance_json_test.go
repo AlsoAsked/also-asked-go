@@ -27,7 +27,7 @@ func decodeJSON(data []byte) (any, error) {
 		return nil, fmt.Errorf("decode JSON: %w", err)
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("decode JSON: trailing data after the value")
+		return nil, errors.New("decode JSON: trailing data after the value")
 	}
 	return value, nil
 }

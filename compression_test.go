@@ -50,7 +50,7 @@ func TestDecodeContentEncodingDecodesConcatenatedGzipAndIgnoresTrailingBytes(t *
 	}
 	for name, compressed := range map[string][]byte{
 		"half member":             member[:len(member)/2],
-		"lone magic byte":         []byte{0x1f},
+		"lone magic byte":         {0x1f},
 		"truncated second member": append(append([]byte(nil), member...), gzipMember(t, []byte("second"))[:5]...),
 		"corrupt second member":   append(append([]byte(nil), member...), append(gzipMember(t, []byte("second"))[:len(gzipMember(t, []byte("second")))-12], []byte("corrupt")...)...),
 	} {

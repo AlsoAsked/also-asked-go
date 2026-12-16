@@ -78,8 +78,8 @@ func TestRunnerCheckersRejectUnknownAndMalformedExpectations(t *testing.T) {
 		jsonObject{"present": []any{"replayed"}}), "not a presence field")
 	check("checkMeta unknown present field", r.checkMeta("s1", account,
 		jsonObject{"present": []any{"bogus"}}), "unknown meta field bogus")
-	check("checkValue misspelled stringFormsOmit", r.checkValue("s1", account,
-		jsonObject{"stringFormsOmit": []any{"emial"}}, nil), "doesn't have: emial")
+	check("checkValue unknown stringFormsOmit", r.checkValue("s1", account,
+		jsonObject{"stringFormsOmit": []any{"not_a_field"}}, nil), "doesn't have: not_a_field")
 	check("checkPlayed unknown key", (&runner{
 		expected: jsonObject{"bogus": true, "steps": jsonObject{}},
 		steps:    map[string]*stepOutcome{},

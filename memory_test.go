@@ -269,11 +269,15 @@ func TestMemoryReportBodiesDecode(t *testing.T) {
 		t.Error("the v1 memory body decoded no results")
 	}
 	var ran bool
+	var decoded *Search
 	_, allocated, _ := newHeapSampler().measure(func() {
 		ran = true
-		_, _ = readSearch(body, nil)
+		decoded, _ = readSearch(body, nil)
 	})
-	if !ran || allocated == 0 {
-		t.Errorf("sampler ran = %v, allocated = %d", ran, allocated)
+	// Keep the decoded tree alive until after the measurement, so the
+	// compiler can't make the call allocation-free.
+	runtime.KeepAlive(decoded)
+	if !ran || decoded == nil || allocated == 0 {
+		t.Errorf("sampler ran = %v, decoded = %v, allocated = %d", ran, decoded != nil, allocated)
 	}
 }

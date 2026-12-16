@@ -185,6 +185,8 @@ func (r *runner) checkDistinctSteps() []string {
 
 // checkTiming checks the elapsed bounds and the real-time ceiling. A malformed
 // bound fails the run rather than being skipped.
+//
+//nolint:gocognit // one branch per expected timing bound
 func (r *runner) checkTiming(elapsed, wall time.Duration) []string {
 	var failures []string
 	if value, present := r.expected["realTime"]; present {
@@ -194,14 +196,14 @@ func (r *runner) checkTiming(elapsed, wall time.Duration) []string {
 				failures = append(failures, "realTime: unknown expectation key "+key)
 			}
 		}
-		max, ok := asFloat(ceiling["max"])
+		ceilingValue, ok := asFloat(ceiling["max"])
 		switch {
 		case bounds == nil || !ok:
 			failures = append(failures, "realTime: max isn't a number")
-		case wall.Seconds() > max:
+		case wall.Seconds() > ceilingValue:
 			failures = append(failures, fmt.Sprintf(
 				"realTime: the call took %.2f real seconds, over the %s s ceiling",
-				wall.Seconds(), formatSeconds(secondsOf(max)),
+				wall.Seconds(), formatSeconds(secondsOf(ceilingValue)),
 			))
 		}
 	}
@@ -308,7 +310,7 @@ func (r *runner) checkMeta(id string, value any, want jsonObject) []string {
 			continue
 		}
 		if name == "replayed" {
-			failures = append(failures, fmt.Sprintf("%s: meta.replayed is a value, not a presence field", id))
+			failures = append(failures, id+": meta.replayed is a value, not a presence field")
 			continue
 		}
 		if meta[name] == nil {
@@ -321,7 +323,7 @@ func (r *runner) checkMeta(id string, value any, want jsonObject) []string {
 			continue
 		}
 		if name == "replayed" {
-			failures = append(failures, fmt.Sprintf("%s: meta.replayed is a value, not an absence field", id))
+			failures = append(failures, id+": meta.replayed is a value, not an absence field")
 			continue
 		}
 		if meta[name] != nil {
@@ -494,7 +496,7 @@ func (r *runner) checkValue(id string, value any, expected jsonObject, secrets [
 // hasDumpField reports whether a dotted field path exists in a dumped value.
 func hasDumpField(value any, name string) bool {
 	current := value
-	for _, part := range strings.Split(name, ".") {
+	for part := range strings.SplitSeq(name, ".") {
 		object := asObject(current)
 		if object == nil {
 			return false

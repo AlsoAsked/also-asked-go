@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -127,8 +128,8 @@ func decodeContentEncoding(data []byte, header http.Header) ([]byte, error) {
 			return data, nil
 		}
 	}
-	for i := len(codings) - 1; i >= 0; i-- {
-		if !strings.EqualFold(codings[i], "gzip") {
+	for _, coding := range slices.Backward(codings) {
+		if !strings.EqualFold(coding, "gzip") {
 			continue
 		}
 		decoded, err := gunzip(data)
@@ -162,11 +163,11 @@ func gunzip(data []byte) ([]byte, error) {
 			return nil, err //nolint:wrapcheck // The attempt reports it as a read failure.
 		}
 		zr.Multistream(false)
-		if _, err = io.Copy(&out, zr); err != nil {
+		if _, err = io.Copy(&out, zr); err != nil { //nolint:gosec // G110: API responses have no default body cap.
 			_ = zr.Close()
 			return nil, err //nolint:wrapcheck // The attempt reports it as a read failure.
 		}
-		if err = zr.Close(); err != nil {
+		if err := zr.Close(); err != nil {
 			return nil, err //nolint:wrapcheck // The attempt reports it as a read failure.
 		}
 		rest = rest[len(rest)-reader.Len():]

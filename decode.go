@@ -184,15 +184,6 @@ type searchCommon struct {
 	cachedAt    *time.Time
 }
 
-// requireObject returns the body as an object, or a decode error.
-func requireObject(wire any) (jsonObject, error) {
-	object, ok := wire.(jsonObject)
-	if !ok {
-		return nil, errors.Join(errDecode, errors.New("the body isn't a JSON object"))
-	}
-	return object, nil
-}
-
 // decodeFieldErrors decodes a validation error's errors array.
 func decodeFieldErrors(wire any) []FieldError {
 	items := asList(wire)

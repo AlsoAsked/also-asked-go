@@ -28,18 +28,24 @@ var oracleTimestampPattern = regexp.MustCompile(
 )
 
 func oracleObject(v any) jsonObject {
-	object, _ := v.(jsonObject)
-	return object
+	if object, ok := v.(jsonObject); ok {
+		return object
+	}
+	return nil
 }
 
 func oracleList(v any) []any {
-	list, _ := v.([]any)
-	return list
+	if list, ok := v.([]any); ok {
+		return list
+	}
+	return nil
 }
 
 func oracleText(v any) string {
-	text, _ := v.(string)
-	return text
+	if text, ok := v.(string); ok {
+		return text
+	}
+	return ""
 }
 
 func oracleOptionalText(v any) *string {
@@ -50,8 +56,8 @@ func oracleOptionalText(v any) *string {
 	return &text
 }
 
-func oracleBool(v any) (bool, bool) {
-	flag, ok := v.(bool)
+func oracleBool(v any) (flag, ok bool) {
+	flag, ok = v.(bool)
 	return flag, ok
 }
 
@@ -123,7 +129,7 @@ func oracleInteger(v any) (int64, bool) {
 
 func oracleInt32(v any) (int64, bool) {
 	n, ok := oracleInteger(v)
-	if !ok || n < -(1<<31) || n > 1<<31-1 {
+	if !ok || n < -(1<<31) || n >= 1<<31 {
 		return 0, false
 	}
 	return n, true

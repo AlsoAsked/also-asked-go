@@ -330,7 +330,7 @@ func checkPath(candidate, path string) error {
 	if err != nil {
 		return configurationError("The base URL isn't a valid URL.")
 	}
-	for _, segment := range strings.Split(decodedPath[1:], "/") {
+	for segment := range strings.SplitSeq(decodedPath[1:], "/") {
 		if segment == "." || segment == ".." {
 			return configurationError("The base URL path must not hold dot segments (. or ..), written or percent-encoded.")
 		}
