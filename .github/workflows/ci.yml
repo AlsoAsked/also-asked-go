@@ -3,6 +3,11 @@ on:
   push:
     branches:
       - main
+  # Same-repo collaborator branches are tested before merge. Each job patches out a fork PR
+  # with the condition below, so fork code never runs on the self-hosted RunsOn runners.
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 # BEGIN template: top
 permissions:
@@ -20,6 +25,7 @@ jobs:
   # golangci-lint v2.15.0 is built with Go 1.27, so lint runs on the newest Go of the matrix (plan section 3).
   lint:
     name: lint
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     # BEGIN template: runner
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
     timeout-minutes: 15
@@ -69,6 +75,7 @@ jobs:
         run: mise run lint
   test:
     name: test (Go ${{ matrix.go }})
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     strategy:
       fail-fast: false
       matrix:
@@ -120,7 +127,9 @@ jobs:
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
         run: mise install --locked
       # END template: install-tools
+      # The newest Go runs the single full suite with coverage, the socket conformance pass and its results check.
       - name: Test with the race detector
+        if: ${{ matrix.go == '1.26' }}
         run: mise run test
       - name: Test a copy without the conformance submodule, as a module consumer runs it
         run: mise run nofixtures
@@ -128,20 +137,23 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: 3.11.18
-      # The in-process pass and the wire cases run in both cells; the socket pass only on the newest Go.
+      # The older Go runs the in-process pass and the wire cases; the newest Go's coverage run has the socket pass.
       - name: Conformance scenarios and results check
+        if: ${{ matrix.go == '1.26' }}
         env:
-          ALSOASKED_PASSES: ${{ matrix.go == '1.27' && 'in-process,socket' || 'in-process,wire' }}
+          ALSOASKED_PASSES: in-process,wire
         run: mise run conformance
-      - name: Coverage floor
+      - name: Coverage floor, socket pass and results check
         if: ${{ matrix.go == '1.27' }}
         run: mise run coverage
+      # The fuzz targets keep no corpus, so a push gives each 5 s (FUZZTIME overrides it for a longer local run).
       - name: Fuzz the decoders and the webhook verifier
         if: ${{ matrix.go == '1.27' }}
         run: mise run fuzz
   # Standard-library findings depend on the Go release, so govulncheck runs on the newest patch of both.
   vuln:
     name: govulncheck (Go ${{ matrix.go }})
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     strategy:
       fail-fast: false
       matrix:
@@ -198,6 +210,7 @@ jobs:
   # Report-only before 1.0.0 (plan section 4.1); from the first tag it compares with the last tag.
   apidiff:
     name: gorelease (report only)
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     # BEGIN template: runner
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
     timeout-minutes: 15
@@ -247,6 +260,7 @@ jobs:
         run: mise run apidiff
   names:
     name: names
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     # BEGIN template: runner
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
     timeout-minutes: 15
@@ -296,6 +310,7 @@ jobs:
         run: mise run names
   examples:
     name: examples
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     # BEGIN template: runner
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
     timeout-minutes: 15
@@ -366,6 +381,7 @@ jobs:
   # mock server (plan sections 2.17 and 4.1).
   package:
     name: package (Go 1.26)
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     # BEGIN template: runner
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
     timeout-minutes: 15
@@ -412,6 +428,7 @@ jobs:
   # sandbox-smoke-skipped annotation, which the release task reads as not run. The key reaches only the last step.
   smoke:
     name: sandbox smoke
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     environment: sandbox
     # BEGIN template: runner
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
