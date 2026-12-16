@@ -85,7 +85,9 @@ func newHeapSampler() *heapSampler {
 func (s *heapSampler) measure(f func()) (peak, allocated uint64, took time.Duration) {
 	runtime.GC()
 	metrics.Read(s.samples[:])
-	baseline, baselineAllocs := s.samples[0].Value.Uint64(), s.samples[1].Value.Uint64()
+	baseline := s.samples[0].Value.Uint64()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
 	stop, done := make(chan struct{}), make(chan uint64)
 	go func() {
 		var highest uint64
@@ -106,10 +108,11 @@ func (s *heapSampler) measure(f func()) (peak, allocated uint64, took time.Durat
 	started := time.Now()
 	f()
 	took = time.Since(started)
+	runtime.ReadMemStats(&after)
 	close(stop)
 	highest := <-done
 	metrics.Read(s.samples[:])
-	return highest - min(highest, baseline), s.samples[1].Value.Uint64() - baselineAllocs, took
+	return highest - min(highest, baseline), after.TotalAlloc - before.TotalAlloc, took
 }
 
 // TestDecodeMemoryReport logs the peak heap and the time of GetSearch on a
