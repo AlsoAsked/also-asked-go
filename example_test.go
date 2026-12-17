@@ -130,7 +130,7 @@ func ExampleClient_ListSearches() {
 	}
 	for index := range page.Results {
 		summary := &page.Results[index]
-		if summary.IsDeleted() {
+		if summary.Deleted {
 			fmt.Printf("%s: deleted\n", summary.ID)
 		} else {
 			status := "unknown"
@@ -319,8 +319,8 @@ func ExampleSearch_IsComplete() {
 	// Output: false true
 }
 
-// ExampleSearch_IsDeleted gets a search that was deleted.
-func ExampleSearch_IsDeleted() {
+// ExampleSearch_Deleted gets a search that was deleted.
+func ExampleSearch_Deleted() {
 	// Built as in the README, but pointed at a local test server.
 	client := newExampleClient()
 
@@ -328,16 +328,16 @@ func ExampleSearch_IsDeleted() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(search.IsDeleted())
+	fmt.Println(search.Deleted)
 	// Output: true
 }
 
-// ExampleSearchSummary_IsDeleted tells a deleted search in the search history
+// ExampleSearchSummary_Deleted tells a deleted search in the search history
 // from one that is kept.
-func ExampleSearchSummary_IsDeleted() {
+func ExampleSearchSummary_Deleted() {
 	deleted := alsoasked.SearchSummary{ID: "5S8YdxC3vq9M5zF1Vb4Xh3zylpfZgIba", Deleted: true}
 	kept := alsoasked.SearchSummary{ID: "7T1aKjx9Vb8YX2tksUeQwTPn6N0ku2E6"}
-	fmt.Println(deleted.IsDeleted(), kept.IsDeleted())
+	fmt.Println(deleted.Deleted, kept.Deleted)
 	// Output: true false
 }
 

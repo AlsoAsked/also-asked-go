@@ -262,7 +262,8 @@ with `WaitForSearch`.
 | `*UnexpectedResponseError` | The API redirected, or a 2xx body didn't decode. |
 | `*ConfigurationError`, `*InvalidArgumentError` | The key, an option or an argument is wrong; nothing was sent. |
 
-Every error type has `Retryable` and, for support, `RequestID`.
+Every error type has `Retryable` and, for support, `RequestID`. Server-supplied response text and headers return as
+received; the SDK's own messages and logs never contain the API or webhook signing key.
 
 ## Retrying without paying twice
 

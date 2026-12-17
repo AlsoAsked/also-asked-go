@@ -168,7 +168,7 @@ func (c *Client) startedSearch(out *outcome, state *searchState, wait bool) (*Se
 		return nil, false, err
 	}
 	retryAfter := c.errs.retryAfter(out.reply)
-	if search.IsDeleted() {
+	if search.Deleted {
 		if !wait {
 			return search, true, nil
 		}
@@ -189,7 +189,7 @@ func (c *Client) polledSearch(out *outcome, state *searchState) (*Search, error)
 	}
 	retryAfter := c.errs.retryAfter(out.reply)
 	state.polled(search, out.meta, retryAfter)
-	if search.IsDeleted() {
+	if search.Deleted {
 		return nil, c.errs.deletedError(
 			search.ID, state.idempotencyKey, out.exchange.identity(), out.meta, retryAfter, true,
 		)

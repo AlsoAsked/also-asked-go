@@ -29,7 +29,7 @@ type Search struct {
 	// [Search.IsComplete] rather than comparing it with a list of constants,
 	// because the server can add statuses.
 	Status *SearchStatus `json:"status,omitzero"`
-	// Deleted is true for a deleted search; [Search.IsDeleted] says the same.
+	// Deleted is true for a deleted search.
 	Deleted bool `json:"deleted,omitzero"`
 	// Depth is the search depth, 1 to 3; nil on a deleted search.
 	Depth *int `json:"depth,omitzero"`
@@ -74,11 +74,6 @@ func (s *Search) IsComplete() bool {
 	return s.queriesSent
 }
 
-// IsDeleted reports whether the search was deleted.
-func (s *Search) IsDeleted() bool {
-	return s.Deleted
-}
-
 // ResultsDepthFirst returns every result of every query in pre-order: each
 // question, then its children, so printing every question is one loop.
 func (s *Search) ResultsDepthFirst() iter.Seq[*Result] {
@@ -118,8 +113,7 @@ type SearchSummary struct {
 	Coordinates *Coordinates `json:"coordinates,omitzero"`
 	// Status is the raw search status; nil on a deleted search.
 	Status *SearchStatus `json:"status,omitzero"`
-	// Deleted is true for a deleted search; [SearchSummary.IsDeleted] says the
-	// same.
+	// Deleted is true for a deleted search.
 	Deleted bool `json:"deleted,omitzero"`
 	// Depth is the search depth, 1 to 3; nil on a deleted search.
 	Depth *int `json:"depth,omitzero"`
@@ -135,12 +129,6 @@ type SearchSummary struct {
 	CachedAt *time.Time `json:"cached_at,omitzero"`
 	// Terms are the search's terms, in the order they were sent.
 	Terms []string `json:"terms"`
-}
-
-// IsDeleted reports whether the search was deleted. IterateSearches yields
-// deleted searches too.
-func (s *SearchSummary) IsDeleted() bool {
-	return s.Deleted
 }
 
 // SearchPage is one page of the search history, newest first.

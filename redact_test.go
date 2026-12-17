@@ -11,28 +11,30 @@ import (
 )
 
 // assertNoKey fails when err, in its message, fields or any string/debug/JSON
-// form, still holds the API key.
+// form, or in its cause chain, still holds the API key.
 func assertNoKey(t *testing.T, err error) {
 	t.Helper()
 	const key = sandboxKey
-	for _, form := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
-		if text := fmt.Sprintf(form, err); strings.Contains(text, key) {
-			t.Errorf("the error form %s leaks the key: %s", form, text)
+	for current := err; current != nil; current = errors.Unwrap(current) {
+		for _, form := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
+			if text := fmt.Sprintf(form, current); strings.Contains(text, key) {
+				t.Errorf("the error form %s leaks the key: %s", form, text)
+			}
 		}
-	}
-	if encoded, marshalErr := json.Marshal(err); marshalErr == nil && strings.Contains(string(encoded), key) {
-		t.Errorf("the error's JSON leaks the key: %s", encoded)
+		if encoded, marshalErr := json.Marshal(current); marshalErr == nil && strings.Contains(string(encoded), key) {
+			t.Errorf("the error's JSON leaks the key: %s", encoded)
+		}
 	}
 }
 
-// TestServerEchoedAPIKeyIsRedactedInErrors checks that server-controlled error
-// text, headers and bodies echoing the API key are scrubbed to [redacted].
+// TestServerTextIsReturnedAsReceived checks that server-supplied response text
+// and headers aren't rewritten or redacted.
 //
-//nolint:gocognit // one branch per echoed field
-func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
+//nolint:gocognit // one branch per server-text field
+func TestServerTextIsReturnedAsReceived(t *testing.T) {
 	t.Parallel()
 	const key = sandboxKey
-	t.Run("validation field errors", func(t *testing.T) {
+	t.Run("validation field errors and headers", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			t.Helper()
@@ -41,18 +43,18 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 			stack := &fakeStack{script: []reply0{jsonReply(http.StatusUnprocessableEntity, body,
 				"X-Request-Id", "req_"+key, "CF-Ray", "ray_"+key)}}
 			_, err := newUnitClient(t, stack).GetAccount(t.Context())
-			assertNoKey(t, err)
 			apiErr, ok := errors.AsType[*APIError](err)
 			if !ok || len(apiErr.FieldErrors) != 1 || apiErr.FieldErrors[0].Field == nil {
 				t.Fatalf("err = %+v", err)
 			}
-			if strings.Contains(*apiErr.FieldErrors[0].Field, key) || strings.Contains(apiErr.FieldErrors[0].Message, key) ||
-				!strings.Contains(apiErr.FieldErrors[0].Message, redactedSecret) ||
-				strings.Contains(apiErr.RequestID, key) || strings.Contains(apiErr.RayID, key) ||
-				strings.Contains(strings.Join(apiErr.RequestIDs, ","), key) ||
-				strings.Contains(strings.Join(apiErr.RayIDs, ","), key) ||
-				!strings.Contains(strings.Join(apiErr.RequestIDs, ","), redactedSecret) {
-				t.Errorf("apiErr = %+v", apiErr)
+			if apiErr.Type != "validation" || apiErr.RequestID != "req_"+key || apiErr.RayID != "ray_"+key ||
+				len(apiErr.RequestIDs) != 1 || apiErr.RequestIDs[0] != "req_"+key ||
+				len(apiErr.RayIDs) != 1 || apiErr.RayIDs[0] != "ray_"+key ||
+				!strings.Contains(*apiErr.FieldErrors[0].Field, key) ||
+				!strings.Contains(apiErr.FieldErrors[0].Message, key) ||
+				!strings.Contains(err.Error(), key) ||
+				strings.Contains(err.Error(), redactedSecret) {
+				t.Errorf("apiErr = %+v, message = %q", apiErr, err.Error())
 			}
 		})
 	})
@@ -64,23 +66,8 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 			stack := &fakeStack{script: []reply0{jsonReply(http.StatusMethodNotAllowed, body,
 				"Allow", "GET, "+key)}}
 			_, err := newUnitClient(t, stack).GetAccount(t.Context())
-			assertNoKey(t, err)
 			apiErr, ok := errors.AsType[*APIError](err)
-			if !ok || strings.Contains(apiErr.Allow, key) || !strings.Contains(apiErr.Allow, redactedSecret) {
-				t.Errorf("err = %+v", err)
-			}
-		})
-	})
-	t.Run("error type and untyped body excerpt", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			t.Helper()
-			stack := &fakeStack{script: []reply0{jsonReply(http.StatusBadRequest,
-				`{"status":"odd-`+key+`","message":"echo `+key+`"}`)}}
-			_, err := newUnitClient(t, stack).GetAccount(t.Context())
-			assertNoKey(t, err)
-			apiErr, ok := errors.AsType[*APIError](err)
-			if !ok || strings.Contains(apiErr.Type, key) || !strings.Contains(apiErr.Type, redactedSecret) {
+			if !ok || apiErr.Allow != "GET, "+key || !strings.Contains(err.Error(), key) {
 				t.Errorf("err = %+v", err)
 			}
 		})
@@ -96,12 +83,10 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 				body:   body,
 			}}}
 			_, err := newUnitClient(t, stack).GetAccount(t.Context())
-			assertNoKey(t, err)
 			apiErr, ok := errors.AsType[*APIError](err)
-			if !ok || strings.Contains(apiErr.BodyExcerpt, key) || strings.Contains(apiErr.ContentType, key) ||
-				!strings.Contains(apiErr.BodyExcerpt, redactedSecret) ||
-				!strings.Contains(apiErr.ContentType, redactedSecret) {
-				t.Errorf("apiErr = %+v", apiErr)
+			if !ok || apiErr.BodyExcerpt != body || apiErr.ContentType != "application/json; note="+key ||
+				!strings.Contains(err.Error(), key) {
+				t.Errorf("apiErr = %+v, message = %q", apiErr, err.Error())
 			}
 		})
 	})
@@ -116,12 +101,9 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 				body:   "moved to " + location,
 			}}}
 			_, err := newUnitClient(t, stack).GetAccount(t.Context())
-			assertNoKey(t, err)
 			unexpected, ok := errors.AsType[*UnexpectedResponseError](err)
-			if !ok || strings.Contains(unexpected.Location, key) || strings.Contains(unexpected.BodyExcerpt, key) ||
-				strings.Contains(unexpected.ContentType, key) ||
-				!strings.Contains(unexpected.Location, redactedSecret) ||
-				!strings.Contains(unexpected.BodyExcerpt, redactedSecret) {
+			if !ok || unexpected.Location != location || unexpected.BodyExcerpt != "moved to "+location ||
+				unexpected.ContentType != "text/html; note="+key || !strings.Contains(err.Error(), key) {
 				t.Errorf("err = %+v", err)
 			}
 		})
@@ -133,14 +115,13 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 			body := `{"status":"odd-` + key + `","message":"echo ` + key + `"}`
 			stack := &fakeStack{script: []reply0{jsonReply(http.StatusInternalServerError, body)}}
 			_, err := newUnitClient(t, stack, WithMaxRetries(0)).StartSearch(t.Context(), []string{"coffee"}, nil)
-			assertNoKey(t, err)
 			unknown, ok := errors.AsType[*SearchOutcomeUnknownError](err)
-			if !ok || unknown.Cause == nil {
+			if !ok || unknown.Cause == nil || !strings.Contains(unknown.Cause.Error(), key) {
 				t.Fatalf("err = %+v", err)
 			}
-			assertNoKey(t, unknown.Cause)
-			if !strings.Contains(unknown.Cause.Error(), redactedSecret) {
-				t.Errorf("cause = %v", unknown.Cause)
+			apiErr, ok := errors.AsType[*APIError](unknown.Cause)
+			if !ok || apiErr.Type != "odd-"+key || !strings.Contains(apiErr.Error(), key) {
+				t.Errorf("cause = %+v", unknown.Cause)
 			}
 		})
 	})
@@ -150,18 +131,21 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 			t.Helper()
 			body := `{"id":"abc","status":"running","queries":[{"term":"` + key + `","results":[` +
 				`{"question":"` + key + `","answer_href":"https://example.test/` + key + `"}]}]}`
-			stack := &fakeStack{script: []reply0{jsonReply(http.StatusOK, body)}}
+			stack := &fakeStack{script: []reply0{jsonReply(http.StatusOK, body,
+				"X-Request-Id", "req_"+key, "CF-Ray", "ray_"+key)}}
 			_, err := newUnitClient(t, stack).WaitForSearch(t.Context(), "abc", WithWaitTimeout(0))
-			assertNoKey(t, err)
 			timedOut, ok := errors.AsType[*SearchWaitTimeoutError](err)
 			if !ok || timedOut.LastSearch == nil || len(timedOut.LastSearch.Queries) != 1 {
 				t.Fatalf("err = %+v", err)
 			}
 			question := timedOut.LastSearch.Queries[0]
-			if strings.Contains(question.Term, key) || len(question.Results) != 1 || strings.Contains(question.Results[0].Question, key) ||
-				question.Results[0].AnswerHref == nil || strings.Contains(*question.Results[0].AnswerHref, key) ||
-				!strings.Contains(question.Term, redactedSecret) {
-				t.Errorf("lastSearch = %+v", timedOut.LastSearch)
+			if question.Term != key || len(question.Results) != 1 || question.Results[0].Question != key ||
+				question.Results[0].AnswerHref == nil || *question.Results[0].AnswerHref != "https://example.test/"+key ||
+				timedOut.LastSearch.Meta == nil ||
+				timedOut.LastSearch.Meta.RequestID != "req_"+key ||
+				timedOut.LastSearch.Meta.RayID != "ray_"+key ||
+				!strings.Contains(err.Error(), key) {
+				t.Errorf("lastSearch = %+v, meta = %+v", timedOut.LastSearch, timedOut.LastSearch.Meta)
 			}
 		})
 	})
@@ -172,72 +156,44 @@ func TestServerEchoedAPIKeyIsRedactedInErrors(t *testing.T) {
 			stack := &fakeStack{script: []reply0{jsonReply(http.StatusOK, "not json "+key,
 				"Content-Encoding", "br-"+key)}}
 			_, err := newUnitClient(t, stack).GetAccount(t.Context())
-			assertNoKey(t, err)
 			unexpected, ok := errors.AsType[*UnexpectedResponseError](err)
-			if !ok || strings.Contains(unexpected.BodyExcerpt, key) ||
-				!strings.Contains(unexpected.BodyExcerpt, redactedSecret) {
-				t.Errorf("err = %+v", err)
+			if !ok || unexpected.BodyExcerpt != "not json "+key ||
+				!strings.Contains(unexpected.Error(), key) {
+				t.Errorf("err = %+v", unexpected)
 			}
 		})
 	})
 }
 
-// TestRedactionHelpers checks the helpers that redact error-facing values.
-func TestRedactionHelpers(t *testing.T) {
+// TestSDKGeneratedErrorsOmitTheKey checks that SDK-generated forms don't leak
+// the API key when the server doesn't echo it.
+func TestSDKGeneratedErrorsOmitTheKey(t *testing.T) {
 	t.Parallel()
-	const key = "aa-live-secret-key"
-	if got := redactSecret("nothing", ""); got != "nothing" {
-		t.Errorf("empty secret changed %q", got)
-	}
-	values := redactStrings([]string{"a " + key, ""}, key)
-	if values[0] != "a "+redactedSecret || values[1] != "" {
-		t.Errorf("redactStrings = %v", values)
-	}
-	if empty := redactStrings(nil, key); empty != nil {
-		t.Errorf("nil list became %#v", empty)
-	}
-	field := "terms." + key
-	fields := redactFieldErrors([]FieldError{{Field: &field, Message: "bad " + key}, {Message: "plain"}}, key)
-	if fields[0].Field == nil || *fields[0].Field != "terms."+redactedSecret ||
-		fields[0].Message != "bad "+redactedSecret || fields[1].Field != nil || fields[1].Message != "plain" {
-		t.Errorf("redactFieldErrors = %+v", fields)
-	}
-	text := key
-	language := Language("en")
-	region := Region(key)
-	status := SearchStatus(key)
-	href := "https://example.test/" + key
-	search := &Search{
-		ID: key, Language: &language, Region: &region, Status: &status,
-		Queries: []Query{{
-			Term: key, Status: QueryStatus(key),
-			Results: []Result{{
-				Question: key, AnswerExcerpt: &text, AnswerHref: &href, AnswerPageTitle: &text,
-				AiOverviewHrefs: []string{key}, AiOverviewPageTitles: []string{key},
-				Results: []Result{{Question: key}},
-			}},
-		}},
-		Meta: &ResponseMeta{RequestID: key, RayID: key},
-	}
-	redacted := redactSearch(search, key)
-	if redacted == search || strings.Contains(redacted.ID, key) || redacted.Language == nil ||
-		strings.Contains(string(*redacted.Language), key) || redacted.Region == nil ||
-		strings.Contains(string(*redacted.Region), key) || redacted.Status == nil ||
-		strings.Contains(string(*redacted.Status), key) || redacted.Meta == nil ||
-		strings.Contains(redacted.Meta.RequestID, key) || strings.Contains(redacted.Meta.RayID, key) {
-		t.Errorf("redacted search = %+v", redacted)
-	}
-	result := redacted.Queries[0].Results[0]
-	if strings.Contains(redacted.Queries[0].Term, key) || result.AnswerExcerpt == nil ||
-		result.AnswerHref == nil || result.AnswerPageTitle == nil ||
-		strings.Contains(*result.AnswerExcerpt, key) || strings.Contains(*result.AnswerHref, key) ||
-		strings.Contains(*result.AnswerPageTitle, key) || len(result.AiOverviewHrefs) != 1 ||
-		strings.Contains(result.AiOverviewHrefs[0], key) || len(result.Results) != 1 {
-		t.Errorf("redacted result = %+v", result)
-	}
-	if redactSearch(nil, key) != nil {
-		t.Error("nil search wasn't nil")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		t.Helper()
+		stack := &fakeStack{script: []reply0{jsonReply(http.StatusForbidden,
+			`{"status":"invalid_api_key","message":"Invalid API key."}`)}}
+		_, err := newUnitClient(t, stack).GetAccount(t.Context())
+		assertNoKey(t, err)
+	})
+}
+
+// TestTransportCauseScrubsTheAPIKey checks that a transport error carrying the
+// key is scrubbed while [errors.Is] still matches its cause.
+func TestTransportCauseScrubsTheAPIKey(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		t.Helper()
+		const key = sandboxKey
+		sentinel := errors.New("connection reset")
+		cause := fmt.Errorf("transport failed for key %s: %w", key, sentinel)
+		stack := &fakeStack{script: []reply0{{err: cause}}}
+		_, err := newUnitClient(t, stack, WithMaxRetries(0)).GetAccount(t.Context())
+		assertNoKey(t, err)
+		if !errors.Is(err, sentinel) {
+			t.Errorf("err = %v doesn't match the transport cause", err)
+		}
+	})
 }
 
 // TestShortAPIKeyDoesNotRewriteSuccessfulResponses checks that a short custom

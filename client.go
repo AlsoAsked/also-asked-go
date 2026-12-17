@@ -210,7 +210,7 @@ func (c *Client) fetchSearches(ctx context.Context, page, count int, call callSe
 }
 
 // IterateSearches yields every search in the search history, newest first,
-// deleted ones included ([SearchSummary.IsDeleted]). It starts at page (0 means
+// deleted ones included (Deleted is true). It starts at page (0 means
 // 1) and requests count searches per page (0 means 100), skips searches it has
 // already yielded, and stops on an empty or short page.
 //

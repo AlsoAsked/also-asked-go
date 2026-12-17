@@ -1,6 +1,6 @@
 // List one page of the search history, and read the rate limit from its response.
 
-// snippet:start list_searches op.listSearches helper.SearchSummary.isDeleted
+// snippet:start list_searches op.listSearches
 package main
 
 import (
@@ -22,7 +22,7 @@ func main() {
 		log.Fatal(err)
 	}
 	for _, summary := range page.Results {
-		if summary.IsDeleted() {
+		if summary.Deleted {
 			fmt.Printf("%s: deleted\n", summary.ID)
 			continue
 		}

@@ -75,7 +75,8 @@ var sentinelByType = map[string]error{
 // balancer or nginx in front of it. Match its type with [errors.Is] and the Err
 // sentinels; a response with no type or an unknown one matches none of them.
 // Any 429 matches [ErrRateLimit] and no other sentinel, whatever its body's
-// type, which Type keeps.
+// type, which Type keeps. Server-supplied text and headers are returned as
+// received.
 //
 // A response header that is missing, sent more than once or unusable counts as
 // absent: its field is "" or nil.

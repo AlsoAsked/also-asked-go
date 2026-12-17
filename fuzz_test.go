@@ -40,7 +40,6 @@ func FuzzDecodeResponseBodies(f *testing.F) {
 	f.Fuzz(func(t *testing.T, body []byte) {
 		if search, err := readSearch(body, nil); err == nil {
 			_ = search.IsComplete()
-			_ = search.IsDeleted()
 			depthFirst := 0
 			for range search.ResultsDepthFirst() {
 				depthFirst++
@@ -54,11 +53,7 @@ func FuzzDecodeResponseBodies(f *testing.F) {
 				t.Errorf("ResultsDepthFirst yielded %d results of %d", depthFirst, total)
 			}
 		}
-		if page, err := readPage(body, nil); err == nil {
-			for index := range page.Results {
-				_ = page.Results[index].IsDeleted()
-			}
-		}
+		_, _ = readPage(body, nil)
 		_, _ = readAccount(body, nil)
 	})
 }

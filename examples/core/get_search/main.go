@@ -1,6 +1,6 @@
 // Get one search and print every question, depth first.
 
-// snippet:start get_search op.getSearch helper.Search.resultsDepthFirst helper.Query.resultsDepthFirst helper.Result.resultsDepthFirst helper.Search.isDeleted
+// snippet:start get_search op.getSearch helper.Search.resultsDepthFirst helper.Query.resultsDepthFirst helper.Result.resultsDepthFirst
 package main
 
 import (
@@ -20,7 +20,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if search.IsDeleted() {
+	if search.Deleted {
 		fmt.Println("The search was deleted")
 	}
 	for result := range search.ResultsDepthFirst() {

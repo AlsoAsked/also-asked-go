@@ -42,7 +42,7 @@ func main() {
 				continue
 			}
 			seen[summary.ID] = true
-			if summary.IsDeleted() {
+			if summary.Deleted {
 				fmt.Printf("%s: deleted\n", summary.ID)
 			} else {
 				status := "unknown"

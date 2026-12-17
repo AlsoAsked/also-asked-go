@@ -205,7 +205,6 @@ func dumpSearch(search *alsoasked.Search) jsonObject {
 	}
 	out["queries"] = queries
 	out["isComplete"] = search.IsComplete()
-	out["isDeleted"] = search.IsDeleted()
 	out["resultsDepthFirst"] = resultPositions(search.ResultsDepthFirst())
 	return out
 }
@@ -218,7 +217,6 @@ func dumpSummary(summary *alsoasked.SearchSummary) jsonObject {
 		cachedAt: summary.CachedAt,
 	}.dump()
 	out["terms"] = stringsDump(summary.Terms)
-	out["isDeleted"] = summary.IsDeleted()
 	return out
 }
 

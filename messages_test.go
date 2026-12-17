@@ -230,7 +230,7 @@ func TestADeletedReplayEndsPerformSearchAndIsReturnedByStartSearch(t *testing.T)
 
 		stack = &fakeStack{script: []reply0{jsonReply(http.StatusOK, deletedSearchBody)}}
 		search, err := newUnitClient(t, stack).StartSearch(t.Context(), []string{"a"}, nil)
-		if err != nil || !search.IsDeleted() {
+		if err != nil || !search.Deleted {
 			t.Errorf("search = %+v, err = %v", search, err)
 		}
 	})
