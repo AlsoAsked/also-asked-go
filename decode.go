@@ -144,16 +144,9 @@ func (l *wireFieldErrors) UnmarshalJSON(b []byte) error {
 	if len(trimmed) == 0 || trimmed[0] != '[' {
 		return nil
 	}
-	var items []json.RawMessage
+	var items []wireFieldError
 	_ = json.Unmarshal(trimmed, &items)
-	out := make(wireFieldErrors, len(items))
-	for i, item := range items {
-		item = bytes.TrimSpace(item)
-		if len(item) > 0 && item[0] == '{' {
-			_ = json.Unmarshal(item, &out[i])
-		}
-	}
-	*l = out
+	*l = items
 	return nil
 }
 
