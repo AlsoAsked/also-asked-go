@@ -113,14 +113,15 @@ type searchCall struct {
 	poll bool
 	// conflictBound is the budget for 409 responses to a StartSearch POST.
 	conflictBound *bound
-	// asyncDecider decides from an attempt's time to headers whether the POST
+	// asyncDecider decides from an attempt's request timeout whether the POST
 	// asks for async.
-	asyncDecider func(timeToHeaders time.Duration) bool
+	asyncDecider func(requestTimeout time.Duration) bool
 }
 
 // wantsAsync reports whether an attempt's POST asks for async.
-func (c *searchCall) wantsAsync(timeToHeaders time.Duration) bool {
-	return c.state.asyncFirst || c.state.ambiguous || (c.asyncDecider != nil && c.asyncDecider(timeToHeaders))
+func (c *searchCall) wantsAsync(requestTimeout time.Duration) bool {
+	return c.state.asyncFirst || c.state.ambiguous ||
+		(c.asyncDecider != nil && c.asyncDecider(requestTimeout))
 }
 
 // requestSpec is what a caller asks the transport to send: fixed before the
@@ -134,13 +135,11 @@ type requestSpec struct {
 	// body builds the JSON body for an attempt; nil for a request without one.
 	body           func(async bool) ([]byte, error)
 	idempotencyKey string
-	// requestTimeout is the time to headers of each attempt.
+	// requestTimeout is the total time of each attempt, connect, response
+	// headers and body included.
 	requestTimeout time.Duration
-	// timeoutIsDefault is whether requestTimeout is the default, which the SDK
-	// shortens for an async POST.
-	timeoutIsDefault bool
-	maxRetries       int
-	maxRetryWait     time.Duration
+	maxRetries     int
+	maxRetryWait   time.Duration
 	// waitBound is the wait-timeout bound of a PerformSearch, WaitForSearch or poll.
 	waitBound *bound
 	// ctxBound is the context's deadline on the clock seam, if it has one.

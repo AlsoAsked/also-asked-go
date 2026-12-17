@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -131,6 +132,22 @@ func (r *runner) injectedClient(kind string) *http.Client {
 	return nil
 }
 
+// panicHandler is a [slog.Handler] whose Handle panics: the throwing logger of
+// logging/throwing-logger.
+type panicHandler struct{}
+
+// Enabled reports that every level is enabled.
+func (panicHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+// Handle panics, as the throwing logger does.
+func (panicHandler) Handle(context.Context, slog.Record) error { panic("throwing logger") }
+
+// WithAttrs returns the same handler.
+func (h panicHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+
+// WithGroup returns the same handler.
+func (h panicHandler) WithGroup(string) slog.Handler { return h }
+
 // clientOptions turns the scenario's option names into the SDK's options;
 // the runner passes only what the scenario states.
 func (r *runner) clientOptions() ([]alsoasked.ClientOption, error) {
@@ -173,6 +190,9 @@ func (r *runner) clientOptions() ([]alsoasked.ClientOption, error) {
 	kind := asString(given["httpClient"])
 	if client := r.injectedClient(kind); client != nil {
 		options = append(options, alsoasked.WithHTTPClient(client))
+	}
+	if logger := asString(asObject(asObject(r.scenario["client"])["seams"])["logger"]); logger == "throwing" {
+		options = append(options, alsoasked.WithLogger(slog.New(panicHandler{})))
 	}
 	return append(options, alsoasked.SeamOptions(r.seamSet())...), nil
 }
@@ -333,7 +353,11 @@ func (r *runner) execute() (observation jsonObject, err error) {
 		client, buildErr := r.buildClient()
 		construct := observeConstruct(expected, client, buildErr)
 		if buildErr != nil || has(expected, "error") {
-			return jsonObject{"kind": "scenario", "pass": r.pass, "construct": construct}, nil
+			observation := jsonObject{"kind": "scenario", "pass": r.pass, "construct": construct}
+			if !r.socket {
+				observation["requests"] = r.requestsTrace()
+			}
+			return observation, nil
 		}
 		return r.observeSteps(client, construct)
 	}
@@ -382,8 +406,8 @@ func (r *runner) observeSteps(client *alsoasked.Client, construct jsonObject) (j
 	if r.socket {
 		observation["realTime"] = realTime.Seconds()
 	}
-	if r.transport != nil {
-		observation["requests"] = r.transport.requests()
+	if !r.socket {
+		observation["requests"] = r.requestsTrace()
 	}
 	if r.session != "" {
 		verdict, err := r.server.verdict(r.session)
@@ -409,6 +433,15 @@ func (r *runner) observeSteps(client *alsoasked.Client, construct jsonObject) (j
 		observation["proxySawConnect"] = len(connects) > 0
 	}
 	return observation, nil
+}
+
+// requestsTrace returns the in-process transport's request trace, an empty
+// list when no request was sent.
+func (r *runner) requestsTrace() []any {
+	if r.transport != nil {
+		return r.transport.requests()
+	}
+	return []any{}
 }
 
 // listOrEmpty returns a JSON list, or an empty one when the value isn't a

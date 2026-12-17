@@ -229,7 +229,7 @@ func TestAContextDeadlineBelowTheServerWaitSendsAsyncAndLimitsTheAttempt(t *test
 		if _, err := newUnitClient(t, stack, withSeams(s)).PerformSearch(ctx, []string{"coffee"}, nil); err != nil {
 			t.Fatal(err)
 		}
-		if got := stack.seen()[0].body; !sameJSON(got, `{"terms":["coffee"],"async":true}`) || limits[0] != 30*time.Second {
+		if got := stack.seen()[0].body; !sameJSON(got, `{"terms":["coffee"],"async":true}`) || limits[0] != 50*time.Second {
 			t.Errorf("body = %s, limits = %v", got, limits)
 		}
 	})
@@ -436,8 +436,83 @@ func TestARequestTimeoutEndsAnAttemptAndIsRetried(t *testing.T) {
 		if _, err := newUnitClient(t, stack).GetAccount(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if got := stack.seen()[1].at.Sub(start); got != 30*time.Second+500*time.Millisecond {
+		if got := stack.seen()[1].at.Sub(start); got != 130*time.Second+500*time.Millisecond {
 			t.Errorf("second attempt at %v", got)
+		}
+	})
+}
+
+// TestTheRequestTimeoutCoversHeadersAndBody checks that the 130-second-style
+// request timeout is a total per-attempt limit: a response whose headers and
+// body together outlast it fails at the limit, not after another body timeout.
+func TestTheRequestTimeoutCoversHeadersAndBody(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		t.Helper()
+		slow := jsonReply(http.StatusOK, accountBody)
+		slow.delay = 6 * time.Second
+		slow.bodyGap = 6 * time.Second
+		stack := &fakeStack{script: []reply0{slow}}
+		start := time.Now()
+		_, err := newUnitClient(t, stack, WithRequestTimeout(10*time.Second), WithMaxRetries(0)).GetAccount(t.Context())
+		if _, ok := errors.AsType[*APITimeoutError](err); !ok || time.Since(start) != 10*time.Second {
+			t.Errorf("err = %v after %v", err, time.Since(start))
+		}
+	})
+}
+
+// TestBodyInactivityAppliesOnlyAfterTheHeaders checks that a response whose
+// headers arrive after the body inactivity limit succeeds while the attempt
+// is within its request timeout.
+func TestBodyInactivityAppliesOnlyAfterTheHeaders(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		t.Helper()
+		slow := jsonReply(http.StatusOK, accountBody)
+		slow.delay = 5 * time.Second
+		stack := &fakeStack{script: []reply0{slow}}
+		s := zeroJitter()
+		s.bodyInactivityLimit = 2 * time.Second
+		start := time.Now()
+		account, err := newUnitClient(t, stack, withSeams(s)).GetAccount(t.Context())
+		if err != nil || account.ID == "" || time.Since(start) != 5*time.Second {
+			t.Errorf("account = %+v, err = %v after %v", account, err, time.Since(start))
+		}
+	})
+}
+
+// TestEveryAttemptDefaultsTo130Seconds checks that GET, synchronous POST,
+// async POST and poll attempts all default to the 130-second request timeout.
+func TestEveryAttemptDefaultsTo130Seconds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		t.Helper()
+		stack := &fakeStack{script: []reply0{
+			jsonReply(http.StatusOK, accountBody),
+			jsonReply(http.StatusOK, doneSearchBody),
+			jsonReply(http.StatusOK, runningSearchBody),
+			jsonReply(http.StatusOK, doneSearchBody),
+		}}
+		var limits []time.Duration
+		s := zeroJitter()
+		s.onAttempt = func(_ *http.Request, d time.Duration) { limits = append(limits, d) }
+		client := newUnitClient(t, stack, withSeams(s))
+		if _, err := client.GetAccount(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.PerformSearch(t.Context(), []string{"coffee"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.PerformSearch(t.Context(), []string{"coffee", "tea"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if len(limits) != 4 {
+			t.Fatalf("limits = %v", limits)
+		}
+		for i, limit := range limits {
+			if limit != 130*time.Second {
+				t.Errorf("attempt %d limit = %v, want 130s", i+1, limit)
+			}
 		}
 	})
 }

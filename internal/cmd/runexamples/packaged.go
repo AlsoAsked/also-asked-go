@@ -23,7 +23,7 @@ const (
 	gitlinkMode = "160000"
 )
 
-// buildPackaged is the packaging test (plan section 4.1): it builds the module
+// buildPackaged is the packaging test: it builds the module
 // zip the way the module proxy would serve it, from the tracked files that sit
 // in the root module (no submodule and no nested module), serves it from a
 // file proxy to a clean consumer module that holds a copy of the quick start,

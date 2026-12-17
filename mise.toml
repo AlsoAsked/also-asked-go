@@ -12,7 +12,7 @@ typos = "1.52.2"
 vale = "3.28.1"
 zizmor = "1.33.1"
 # END shared
-# The release binary, built with the newest Go the matrix tests; bumped in the same change as that Go (plan section 3).
+# The release binary, built with the newest Go the matrix tests; bumped in the same change as that Go .
 golangci-lint = "2.15.0"
 # Built from source by `go install` with the Go on PATH (setup-go in CI); the module checksum database checks them.
 "go:golang.org/x/vuln/cmd/govulncheck" = "1.10.0"
@@ -39,7 +39,7 @@ run = [
   "vale README.md CHANGELOG.md",
   "python3 conformance/tools/sync_shared.py --check .",
   "python3 conformance/ci/release/check_template.py .",
-  "python3 conformance/tools/readme_check.py README.md --language go --pre-release",
+  "python3 conformance/tools/readme_check.py README.md --language go",
   "python3 conformance/tools/snippets.py check --language go --target README.md",
   "go run ./internal/cmd/genlocales -check",
   "golangci-lint config verify",

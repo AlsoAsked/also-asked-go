@@ -59,10 +59,7 @@ func ClientBaseURL(c *Client) string {
 // in the contract's "defaults" dump, durations in seconds.
 func ResolvedDefaults(c *Client) map[string]any {
 	cfg := c.cfg
-	var requestTimeout any = map[string]any{
-		"synchronousPerformSearchPost": requestTimeoutSyncPost.Seconds(),
-		"other":                        requestTimeoutOther.Seconds(),
-	}
+	requestTimeout := requestTimeoutDefault.Seconds()
 	if cfg.requestTimeout > 0 {
 		requestTimeout = cfg.requestTimeout.Seconds()
 	}

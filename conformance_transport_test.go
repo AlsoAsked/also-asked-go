@@ -37,7 +37,7 @@ type scriptedTransport struct {
 	start        time.Time
 	serverOffset time.Duration
 	// lenient fills request timings from the exchange, as the socket pass
-	// doesn't check windows or time-to-headers.
+	// doesn't check windows or attempt timeouts.
 	lenient bool
 
 	mu        sync.Mutex
@@ -46,7 +46,7 @@ type scriptedTransport struct {
 	laneByKey map[string]int
 	laneStart map[int]time.Time
 	origin    time.Time
-	// limits holds the time-to-headers limit the SDK reported for each
+	// limits holds the attempt timeout the SDK reported for each
 	// attempt, keyed by the request's context so concurrent attempts keep
 	// their own limits.
 	limits map[context.Context]time.Duration
@@ -82,7 +82,7 @@ func newScriptedTransport(scenario jsonObject, basePath string, origin time.Time
 	return transport, nil
 }
 
-// setLimit records the time-to-headers limit of the attempt that is
+// setLimit records the attempt timeout of the attempt that is
 // starting, attached to its request context.
 func (s *scriptedTransport) setLimit(req *http.Request, limit time.Duration) {
 	s.mu.Lock()
@@ -238,7 +238,7 @@ func (s *scriptedTransport) requestRecord(
 		record["exchange"] = exchange.id
 	}
 	if s.lenient {
-		// The socket pass doesn't check windows or time-to-headers: fill them
+		// The socket pass doesn't check windows or attempt timeouts: fill them
 		// from the exchange so the central checker checks the wire only.
 		if exchange != nil {
 			if expected, ok := asFloat(exchange.request["timeToHeaders"]); ok {

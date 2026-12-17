@@ -47,7 +47,7 @@ func TestErrorsIsOnUntypedResponses(t *testing.T) {
 			t.Errorf("an untyped 500 matches %v", sentinel)
 		}
 	}
-	// Any 429 is a rate-limit error, whatever its type (plan section 2.5); other
+	// Any 429 is a rate-limit error, whatever its type; other
 	// unknown types match nothing.
 	unknown429 := &APIError{Type: "a_type_from_a_later_server", StatusCode: http.StatusTooManyRequests}
 	if !errors.Is(unknown429, ErrRateLimit) {

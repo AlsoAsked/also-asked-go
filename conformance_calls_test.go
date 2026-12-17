@@ -143,38 +143,41 @@ func searchOptionsArg(args jsonObject) (*alsoasked.SearchOptions, error) {
 	return &options, nil
 }
 
-// callOptionsArg builds the call options of a call.
-func callOptionsArg(args jsonObject) ([]alsoasked.RequestOption, error) {
-	var options []alsoasked.RequestOption
+// callOptionsArg builds the call options of a call. The wait calls receive the
+// wait options, which include every request option.
+func callOptionsArg(args jsonObject) (request []alsoasked.RequestOption, wait []alsoasked.WaitOption, err error) {
 	if value, ok := args["waitTimeout"]; ok {
 		timeout, isDuration := durationArg(value)
 		if !isDuration {
-			return nil, fmt.Errorf("waitTimeout %s isn't a duration", show(value))
+			return nil, nil, fmt.Errorf("waitTimeout %s isn't a duration", show(value))
 		}
-		options = append(options, alsoasked.WithWaitTimeout(timeout))
+		wait = append(wait, alsoasked.WithWaitTimeout(timeout))
 	}
 	if value, ok := args["requestTimeout"]; ok {
 		timeout, isDuration := durationArg(value)
 		if !isDuration {
-			return nil, fmt.Errorf("requestTimeout %s isn't a duration", show(value))
+			return nil, nil, fmt.Errorf("requestTimeout %s isn't a duration", show(value))
 		}
-		options = append(options, alsoasked.WithCallRequestTimeout(timeout))
+		option := alsoasked.WithCallRequestTimeout(timeout)
+		request, wait = append(request, option), append(wait, option)
 	}
 	if value, ok := args["maxRetries"]; ok {
 		count, isInt := asInt(value)
 		if !isInt {
-			return nil, fmt.Errorf("maxRetries %s isn't an integer", show(value))
+			return nil, nil, fmt.Errorf("maxRetries %s isn't an integer", show(value))
 		}
-		options = append(options, alsoasked.WithCallMaxRetries(count))
+		option := alsoasked.WithCallMaxRetries(count)
+		request, wait = append(request, option), append(wait, option)
 	}
 	if value, ok := args["maxRetryWait"]; ok {
-		wait, isDuration := durationArg(value)
+		timeout, isDuration := durationArg(value)
 		if !isDuration {
-			return nil, fmt.Errorf("maxRetryWait %s isn't a duration", show(value))
+			return nil, nil, fmt.Errorf("maxRetryWait %s isn't a duration", show(value))
 		}
-		options = append(options, alsoasked.WithCallMaxRetryWait(wait))
+		option := alsoasked.WithCallMaxRetryWait(timeout)
+		request, wait = append(request, option), append(wait, option)
 	}
-	return options, nil
+	return request, wait, nil
 }
 
 // knownArgs lists the arguments each call accepts, so an unknown one fails
@@ -241,30 +244,30 @@ func invoke(ctx context.Context, client *alsoasked.Client, call string, args jso
 	if err := checkArgs(call, args); err != nil {
 		return nil, err
 	}
-	options, err := callOptionsArg(args)
+	requestOptions, waitOptions, err := callOptionsArg(args)
 	if err != nil {
 		return nil, err
 	}
 	switch call {
 	case "op.performSearch", "op.startSearch":
-		return invokeSearch(ctx, client, call, args, options)
+		return invokeSearch(ctx, client, call, args, requestOptions, waitOptions)
 	case "op.getAccount":
-		return client.GetAccount(ctx, options...)
+		return client.GetAccount(ctx, requestOptions...)
 	case "op.getSearch":
-		return client.GetSearch(ctx, asString(args["searchId"]), options...)
+		return client.GetSearch(ctx, asString(args["searchId"]), requestOptions...)
 	case "op.deleteSearch":
-		return client.DeleteSearch(ctx, asString(args["searchId"]), options...)
+		return client.DeleteSearch(ctx, asString(args["searchId"]), requestOptions...)
 	case "op.listSearches":
 		page, pageErr := intArg(args, "page")
 		count, countErr := intArg(args, "count")
 		if err := errors.Join(pageErr, countErr); err != nil {
 			return nil, err
 		}
-		return client.ListSearches(ctx, page, count, options...)
+		return client.ListSearches(ctx, page, count, requestOptions...)
 	case "helper.waitForSearch":
-		return client.WaitForSearch(ctx, asString(args["searchId"]), options...)
+		return client.WaitForSearch(ctx, asString(args["searchId"]), waitOptions...)
 	case "helper.iterateSearches":
-		return invokeIterate(ctx, client, args, options)
+		return invokeIterate(ctx, client, args, requestOptions)
 	case "helper.newIdempotencyKey":
 		return client.NewIdempotencyKey(), nil
 	default:
@@ -274,7 +277,7 @@ func invoke(ctx context.Context, client *alsoasked.Client, call string, args jso
 
 func invokeSearch(
 	ctx context.Context, client *alsoasked.Client, call string, args jsonObject,
-	callOptions []alsoasked.RequestOption,
+	requestOptions []alsoasked.RequestOption, waitOptions []alsoasked.WaitOption,
 ) (any, error) {
 	options, err := searchOptionsArg(args)
 	if err != nil {
@@ -282,9 +285,9 @@ func invokeSearch(
 	}
 	terms := termsArg(args["terms"])
 	if call == "op.startSearch" {
-		return client.StartSearch(ctx, terms, options, callOptions...)
+		return client.StartSearch(ctx, terms, options, requestOptions...)
 	}
-	return client.PerformSearch(ctx, terms, options, callOptions...)
+	return client.PerformSearch(ctx, terms, options, waitOptions...)
 }
 
 func invokeIterate(

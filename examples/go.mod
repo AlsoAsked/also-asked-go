@@ -41,5 +41,5 @@ require (
 )
 
 // The examples build against the SDK in this repository. Framework dependencies (chi, gin) belong here, never in the
-// SDK's go.mod (plan section 2.17).
+// SDK's go.mod.
 replace github.com/AlsoAsked/also-asked-go => ../

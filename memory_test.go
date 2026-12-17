@@ -149,6 +149,19 @@ func TestDecodeMemoryReport(t *testing.T) { //nolint:paralleltest // The measure
 		count, peak>>20, float64(peak)/float64(len(body)), allocated>>20, took.Round(time.Millisecond))
 }
 
+// BenchmarkReadSearchLargeBody measures decoding a generated depth-3 search
+// body into the wire types and then the public model.
+func BenchmarkReadSearchLargeBody(b *testing.B) {
+	body := memoryBody(50, 6)
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := readSearch(body, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // envInt reads a positive integer test setting.
 func envInt(t *testing.T, name string, fallback int) int {
 	t.Helper()

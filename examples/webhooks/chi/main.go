@@ -50,7 +50,7 @@ func webhookHandler(
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// chi sets no body limit (middleware.RequestSize is opt-in; don't add it ahead of this route): the SDK's own
-		// applies, and VerifyWebhookRequest reads at most 1 GiB (WithMaxBodyBytes changes it).
+		// applies, and VerifyWebhookRequest reads at most 32 MiB (WithMaxBodyBytes changes it).
 		event, err := alsoasked.VerifyWebhookRequest(r, signingKey)
 		if err != nil {
 			w.WriteHeader(webhookErrorStatus(err))

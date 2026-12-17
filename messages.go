@@ -186,8 +186,8 @@ func webhookVerificationMessage(reason WebhookVerificationReason, apiKeyHint boo
 		return "The webhook signature doesn't match the body. The usual cause is a body that was parsed and " +
 			"serialised again: verify the raw request body."
 	case WebhookVerificationReasonTimestampOutsideTolerance:
-		return "The webhook is authentic but its timestamp is more than " + strconv.Itoa(webhookTolerance) +
-			" seconds old or ahead."
+		return "The webhook timestamp is outside the allowed window: it is more than " +
+			strconv.Itoa(webhookTolerance) + " seconds from the local clock."
 	}
 	return "The webhook failed verification (" + string(reason) + ")."
 }

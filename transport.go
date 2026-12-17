@@ -10,7 +10,7 @@ import (
 )
 
 // timeoutError is the cause of an attempt that one of its own time limits
-// ended: the time to headers, or a gap without body bytes.
+// ended: the total attempt timeout, or a gap without body bytes.
 type timeoutError struct {
 	text string
 }
@@ -51,11 +51,11 @@ type sent struct {
 	// local is whether the request failed before anything was sent: the body
 	// couldn't be built or the request couldn't be constructed.
 	local bool
-	// timedOut is whether one of the SDK's own time limits (the time to headers
+	// timedOut is whether one of the SDK's own time limits (the request timeout
 	// or the body inactivity limit) or the context's deadline ended the attempt.
 	timedOut bool
 	sentAt   time.Time
-	// timeout is the attempt's time-to-headers limit.
+	// timeout is the attempt's total timeout, connect to the end of the body.
 	timeout time.Duration
 }
 
@@ -100,8 +100,8 @@ func (t *transport) attempt(ctx context.Context, ex *exchange) *sent {
 	return &facts
 }
 
-// prepare returns the body to send and the time to headers: shortened to the
-// wait bound and the context's deadline, and for an async POST.
+// prepare returns the body to send and the attempt's total timeout, shortened
+// to the wait bound and the context's deadline.
 func (*transport) prepare(ex *exchange) (body []byte, timeout time.Duration, err error) {
 	spec := ex.spec
 	timeout = spec.requestTimeout
@@ -118,9 +118,6 @@ func (*transport) prepare(ex *exchange) (body []byte, timeout time.Duration, err
 	async := false
 	if ex.isPost() && spec.search != nil {
 		async = spec.search.wantsAsync(timeout)
-		if async && spec.timeoutIsDefault {
-			timeout = min(timeout, requestTimeoutOther)
-		}
 	}
 	body, err = spec.body(async)
 	return body, timeout, err
@@ -149,9 +146,9 @@ func (t *transport) newRequest(ctx context.Context, ex *exchange, body []byte) (
 	return req, nil
 }
 
-// readBody reads the whole body, each gap without body bytes bounded by the
-// body inactivity limit; the attempt's client timeout and the context bound
-// the attempt.
+// readBody reads the whole body, each gap without body bytes after the
+// response headers bounded by the body inactivity limit; the attempt's total
+// timeout and the context bound the attempt.
 func (t *transport) readBody(
 	ctx context.Context, cancel context.CancelCauseFunc, body io.Reader,
 ) ([]byte, error) {

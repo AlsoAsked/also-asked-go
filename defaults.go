@@ -17,10 +17,9 @@ const (
 // The SDK's defaults and limits, as conformance/contract/defaults.json states
 // them.
 const (
-	// requestTimeoutSyncPost is the time to headers of a synchronous POST /search.
-	requestTimeoutSyncPost = 130 * time.Second
-	// requestTimeoutOther is the time to headers of every other request.
-	requestTimeoutOther = 30 * time.Second
+	// requestTimeoutDefault is the total time of each attempt, connect,
+	// response headers and body included.
+	requestTimeoutDefault = 130 * time.Second
 	// maxRetriesDefault is the default of WithMaxRetries.
 	maxRetriesDefault = 2
 	// maxRetryWaitDefault is the default of WithMaxRetryWait.
@@ -37,7 +36,8 @@ const (
 	conflictIntervalCap = 30 * time.Second
 	// startSearchConflictBudget is how long StartSearch keeps retrying a 409.
 	startSearchConflictBudget = 15 * time.Second
-	// bodyInactivityLimit is the longest gap without body bytes.
+	// bodyInactivityLimit is the longest gap without body bytes after the
+	// response headers arrive.
 	bodyInactivityLimit = 30 * time.Second
 	// serverSynchronousWait is how long the server holds a synchronous POST.
 	serverSynchronousWait = 90 * time.Second
@@ -47,8 +47,8 @@ const (
 	pollInterval = 60 * time.Second
 	// bodyExcerptLimit is the most code points of a body excerpt.
 	bodyExcerptLimit = 500
-	// webhookMaxBodyBytes is the default body cap of VerifyWebhookRequest.
-	webhookMaxBodyBytes int64 = 1 << 30
+	// webhookMaxBodyBytes is the default body cap of VerifyWebhookRequest: 32 MiB.
+	webhookMaxBodyBytes int64 = 32 << 20
 	// webhookTolerance is the timestamp tolerance of a webhook, in seconds.
 	webhookTolerance = 300
 	// idempotencyKeyRetention is how long a search exists under its key.

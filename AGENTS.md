@@ -17,8 +17,8 @@
 - The SDK has no dependencies: never add a `require` to the root `go.mod`. Framework and job-library examples live in
   the nested module `examples/go.mod`.
 - Always show the import with its alias: `alsoasked "github.com/AlsoAsked/also-asked-go"`. Every method takes a
-  trailing call option variadic (`opts ...RequestOption`, or `...WaitOption` for the wait calls, an alias of
-  `RequestOption`); no exported interfaces.
+  trailing call option variadic (`opts ...RequestOption`, or `...WaitOption` for the wait calls; `WaitOption` is
+  distinct from `RequestOption`); no exported interfaces.
 - Each program in `examples/` has one `snippet:start <name>` region that `mise run snippets` copies into README.md;
   edit the example, then run it. `mise run examples:run` runs every example and webhook handler against the
   conformance mock server and compares the output with `examples/expected/` (`-- -write` records it), and

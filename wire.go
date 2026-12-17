@@ -190,15 +190,11 @@ func (l *textList) UnmarshalJSON(b []byte) error {
 	if len(trimmed) == 0 || trimmed[0] != '[' {
 		return nil
 	}
-	var items []json.RawMessage
+	var items []string
+	// The standard decoder keeps every item and leaves a wrong-typed one as
+	// the empty string, which is the lenient rule for this list.
 	_ = json.Unmarshal(trimmed, &items)
-	out := make(textList, len(items))
-	for i, item := range items {
-		if text, ok := unmarshalString(item); ok {
-			out[i] = text
-		}
-	}
-	*l = out
+	*l = items
 	return nil
 }
 
@@ -212,7 +208,7 @@ func (l textList) stringsOrEmpty() []string {
 
 // int32List is a JSON list of int32 integers; anything else is empty, and a
 // wrong-typed item is the zero integer.
-type int32List []lenInt32
+type int32List []int32
 
 // UnmarshalJSON reads the list and never fails.
 func (l *int32List) UnmarshalJSON(b []byte) error {
@@ -221,13 +217,11 @@ func (l *int32List) UnmarshalJSON(b []byte) error {
 	if len(trimmed) == 0 || trimmed[0] != '[' {
 		return nil
 	}
-	var items []json.RawMessage
+	var items []int32
+	// The standard decoder keeps every item and leaves a wrong-typed one as
+	// zero, which is the lenient rule for this list.
 	_ = json.Unmarshal(trimmed, &items)
-	out := make(int32List, len(items))
-	for i, item := range items {
-		_ = out[i].UnmarshalJSON(item)
-	}
-	*l = out
+	*l = items
 	return nil
 }
 
@@ -243,15 +237,9 @@ func (l *resultList) UnmarshalJSON(b []byte) error {
 	if len(trimmed) == 0 || trimmed[0] != '[' {
 		return nil
 	}
-	var items []json.RawMessage
+	var items []wireResult
 	_ = json.Unmarshal(trimmed, &items)
-	l.items = make([]wireResult, len(items))
-	for i, item := range items {
-		item = bytes.TrimSpace(item)
-		if len(item) > 0 && item[0] == '{' {
-			_ = json.Unmarshal(item, &l.items[i])
-		}
-	}
+	l.items = items
 	return nil
 }
 
@@ -294,15 +282,9 @@ func (l *queryList) UnmarshalJSON(b []byte) error {
 	if trimmed[0] != '[' {
 		return nil
 	}
-	var raw []json.RawMessage
-	_ = json.Unmarshal(trimmed, &raw)
-	l.items = make([]wireQuery, len(raw))
-	for i, item := range raw {
-		item = bytes.TrimSpace(item)
-		if len(item) > 0 && item[0] == '{' {
-			_ = json.Unmarshal(item, &l.items[i])
-		}
-	}
+	var items []wireQuery
+	_ = json.Unmarshal(trimmed, &items)
+	l.items = items
 	return nil
 }
 
@@ -335,8 +317,8 @@ type wireSummary struct {
 	Terms textList `json:"terms"`
 }
 
-// summaryList is a JSON list of search history items; a non-object item is
-// skipped.
+// summaryList is a JSON list of search history items; a wrong-typed item is
+// its default.
 type summaryList []wireSummary
 
 // UnmarshalJSON reads the list and never fails.
@@ -346,20 +328,9 @@ func (l *summaryList) UnmarshalJSON(b []byte) error {
 	if len(trimmed) == 0 || trimmed[0] != '[' {
 		return nil
 	}
-	var items []json.RawMessage
+	var items []wireSummary
 	_ = json.Unmarshal(trimmed, &items)
-	out := make(summaryList, 0, len(items))
-	for _, item := range items {
-		item = bytes.TrimSpace(item)
-		if len(item) == 0 || item[0] != '{' {
-			continue
-		}
-		var summary wireSummary
-		if json.Unmarshal(item, &summary) == nil {
-			out = append(out, summary)
-		}
-	}
-	*l = out
+	*l = items
 	return nil
 }
 
@@ -445,7 +416,7 @@ func mapResults(wire []wireResult) []Result {
 		w := &wire[i]
 		position := make([]int, len(w.Position))
 		for j, p := range w.Position {
-			position[j] = int(p.n)
+			position[j] = int(p)
 		}
 		out[i] = mapResult(w, position, mapResults(w.Results.items))
 	}

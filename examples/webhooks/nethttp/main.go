@@ -45,7 +45,7 @@ func webhookHandler(
 	client *alsoasked.Client, signingKey string, jobs chan<- string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// net/http sets no body limit; VerifyWebhookRequest reads at most 1 GiB (WithMaxBodyBytes changes it).
+		// net/http sets no body limit; VerifyWebhookRequest reads at most 32 MiB (WithMaxBodyBytes changes it).
 		event, err := alsoasked.VerifyWebhookRequest(r, signingKey)
 		if err != nil {
 			w.WriteHeader(webhookErrorStatus(err))

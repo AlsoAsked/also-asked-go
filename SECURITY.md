@@ -25,6 +25,6 @@ end of life.
 
 ## Verifying a release
 
-Nothing is released yet. A release is its Git tag, and the Go checksum database records each version's hash.
+A release is its Git tag, and the Go checksum database records each version's hash.
 `gh release verify vX.Y.Z -R AlsoAsked/also-asked-go` will check GitHub's immutable-release attestation of the tag
 and commit.

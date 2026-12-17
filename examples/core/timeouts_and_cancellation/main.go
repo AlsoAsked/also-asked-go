@@ -23,7 +23,7 @@ func main() {
 	options := &alsoasked.SearchOptions{IdempotencyKey: client.NewIdempotencyKey()}
 
 	impatient, err := alsoasked.NewClientFromEnv(
-		// Production: leave WithRequestTimeout at its default (30 seconds, 130 for PerformSearch); 1 ms reaches the
+		// Production: leave WithRequestTimeout at its default (130 seconds for every operation); 1 ms reaches the
 		// timeout path here.
 		alsoasked.WithRequestTimeout(time.Millisecond),
 		alsoasked.WithMaxRetries(0), // Production: leave at the default of 2; 0 shows the first timeout at once.

@@ -29,17 +29,12 @@ func (r *reply) isRedirect() bool {
 	return r.status >= 300 && r.status < 400
 }
 
-// value returns a header's value, matched case-insensitively. A header that
-// occurs more than once is joined with a comma and a space, as Fetch does. A
-// header whose fields are a single value (Allow, Location, Content-Type) uses
-// singleValue, so a join counts as absent instead of being read.
+// value returns a header's value. A header that occurs more than once is
+// joined with a comma and a space, as Fetch does. A header whose fields are a
+// single value (Allow, Location, Content-Type) uses singleValue, so a join
+// counts as absent instead of being read.
 func (r *reply) value(name string) (string, bool) {
-	var values []string
-	for key, vs := range r.header {
-		if strings.EqualFold(key, name) {
-			values = append(values, vs...)
-		}
-	}
+	values := r.header.Values(name)
 	if len(values) == 0 {
 		return "", false
 	}
@@ -49,20 +44,11 @@ func (r *reply) value(name string) (string, bool) {
 // singleValue returns a header's value only when it was sent exactly once. A
 // header that occurs more than once counts as absent.
 func (r *reply) singleValue(name string) (string, bool) {
-	var value string
-	count := 0
-	for key, values := range r.header {
-		if strings.EqualFold(key, name) {
-			count += len(values)
-			if len(values) > 0 {
-				value = values[len(values)-1]
-			}
-		}
-	}
-	if count != 1 {
+	values := r.header.Values(name)
+	if len(values) != 1 {
 		return "", false
 	}
-	return value, true
+	return values[0], true
 }
 
 // identifier returns an identifier header (X-Request-Id, CF-Ray), or "" when
@@ -137,22 +123,22 @@ func clampRetryAfter(d time.Duration) time.Duration {
 }
 
 // parseRetryAfter reads Retry-After as delta-seconds or an HTTP-date measured
-// against the response's Date, and clamps it to 0 … 365 days. now is the local
-// clock, used when the response has no valid Date.
+// against the response's Date, and clamps it to 0 … 365 days. Delta-seconds
+// uses the standard integer parser: overflow and non-integers are unparsable.
+// now is the local clock, used when the response has no valid Date.
 func parseRetryAfter(r *reply, now time.Time) (time.Duration, bool) {
 	value, ok := r.value("Retry-After")
 	if !ok {
 		return 0, false
 	}
 	if allDigits(value) {
-		digits := strings.TrimLeft(value, "0")
-		if len(digits) > len(strconv.Itoa(int(maxRetryAfter/time.Second))) {
+		seconds, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		if seconds > int64(maxRetryAfter/time.Second) {
 			return maxRetryAfter, true
 		}
-		if digits == "" {
-			return 0, true
-		}
-		seconds, _ := strconv.ParseInt(digits, 10, 64)
 		return clampRetryAfter(time.Duration(seconds) * time.Second), true
 	}
 	retryAt, err := http.ParseTime(value)

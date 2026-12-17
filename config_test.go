@@ -169,17 +169,14 @@ func TestOptionsLastOneWinsAndDefaultsApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolved := ResolvedDefaults(defaults)
-	timeouts, ok := resolved["requestTimeout"].(map[string]any)
-	if !ok {
-		t.Fatalf("requestTimeout = %#v", resolved["requestTimeout"])
-	}
-	if timeouts["synchronousPerformSearchPost"] != 130.0 || timeouts["other"] != 30.0 {
-		t.Errorf("requestTimeout = %#v", timeouts)
+	if resolved["requestTimeout"] != 130.0 {
+		t.Errorf("requestTimeout = %#v", resolved["requestTimeout"])
 	}
 	want := map[string]any{
 		"maxRetries": 2, "maxRetryWait": 60.0, "waitTimeout": 1200.0,
 		"bodyInactivityLimit": 30.0, "startSearchConflictBudget": 15.0,
 		"conflictIntervalCap": 30.0, "backoffBase": 1.0, "backoffCap": 8.0,
+		"webhookMaxBodyBytes": int64(33554432),
 	}
 	for key, value := range want {
 		if resolved[key] != value {
@@ -202,8 +199,8 @@ func TestOptionsLastOneWinsAndDefaultsApply(t *testing.T) {
 	if _, err := observed.GetAccount(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if len(limits) != 1 || limits[0] != 30*time.Second {
-		t.Errorf("default request timeout = %v, want 30s", limits)
+	if len(limits) != 1 || limits[0] != 130*time.Second {
+		t.Errorf("default request timeout = %v, want 130s", limits)
 	}
 }
 
@@ -273,6 +270,25 @@ func TestAnInjectedClientIsCopiedAndLeftAlone(t *testing.T) {
 	own, err := NewClient(sandboxKey)
 	if err != nil || own.http.Transport == nil {
 		t.Errorf("own = %+v, err = %v", own, err)
+	}
+}
+
+// TestClientsShareTheDefaultTransport checks that the SDK's own clients share
+// [http.DefaultTransport] instead of cloning it per client.
+func TestClientsShareTheDefaultTransport(t *testing.T) {
+	t.Parallel()
+	first, err := NewClient(sandboxKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := NewClient(sandboxKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.http.Transport != http.DefaultTransport || //nolint:forbidigo // The shared default transport is the behavior under test.
+		second.http.Transport != http.DefaultTransport || //nolint:forbidigo // The shared default transport is the behavior under test.
+		first.http.Transport != second.http.Transport {
+		t.Errorf("transports = %p, %p", first.http.Transport, second.http.Transport)
 	}
 }
 
