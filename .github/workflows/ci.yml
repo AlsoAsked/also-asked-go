@@ -327,7 +327,7 @@ jobs:
   # sandbox-smoke-skipped annotation, which the release task reads as not run. The key reaches only the last step.
   smoke:
     name: sandbox smoke
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' }}
     environment: sandbox
     # BEGIN template: runner
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
