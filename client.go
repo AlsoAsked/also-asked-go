@@ -92,7 +92,8 @@ func NewClientFromEnv(opts ...ClientOption) (*Client, error) {
 
 // newHTTPClient returns the client the SDK sends with: a shallow copy of the
 // injected one with its own CheckRedirect and no Timeout, sharing its Transport
-// and Jar, or a client on a copy of the default transport.
+// and Jar, or a client on [http.DefaultTransport], shared by every client the
+// SDK creates.
 func newHTTPClient(injected *http.Client) *http.Client {
 	if injected != nil {
 		clone := *injected
@@ -100,16 +101,10 @@ func newHTTPClient(injected *http.Client) *http.Client {
 		clone.Timeout = 0
 		return &clone
 	}
-	client := &http.Client{
+	return &http.Client{
+		Transport:     http.DefaultTransport, //nolint:forbidigo // Shared by every SDK client, never cloned.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	//nolint:forbidigo // The SDK's own client starts from a copy of the default transport.
-	if base, ok := http.DefaultTransport.(*http.Transport); ok {
-		client.Transport = base.Clone()
-		return client
-	}
-	client.Transport = http.DefaultTransport //nolint:forbidigo // The default transport isn't an *http.Transport.
-	return client
 }
 
 // Environment returns the API the client talks to: the one the key's prefix

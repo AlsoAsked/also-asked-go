@@ -85,8 +85,8 @@ func WithMaxRetryWait(wait time.Duration) ClientOption {
 // WithHTTPClient sets the HTTP client used for the transport (TLS, proxy,
 // connection pool). The SDK uses a shallow copy with its own CheckRedirect,
 // which never follows a redirect, and no Timeout, sharing the Transport and
-// Jar; the time limits come from [WithRequestTimeout]. Default: a client on a
-// copy of [http.DefaultTransport].
+// Jar; the time limits come from [WithRequestTimeout]. Default: a client on
+// [http.DefaultTransport], which every SDK client shares.
 func WithHTTPClient(client *http.Client) ClientOption {
 	return ClientOption{apply: func(s *settings) {
 		s.httpClient = client

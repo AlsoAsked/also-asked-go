@@ -276,6 +276,24 @@ func TestAnInjectedClientIsCopiedAndLeftAlone(t *testing.T) {
 	}
 }
 
+// TestClientsShareTheDefaultTransport checks that the SDK's own clients share
+// http.DefaultTransport instead of cloning it per client.
+func TestClientsShareTheDefaultTransport(t *testing.T) {
+	t.Parallel()
+	first, err := NewClient(sandboxKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := NewClient(sandboxKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.http.Transport != http.DefaultTransport || second.http.Transport != http.DefaultTransport ||
+		first.http.Transport != second.http.Transport {
+		t.Errorf("transports = %p, %p, default %p", first.http.Transport, second.http.Transport, http.DefaultTransport)
+	}
+}
+
 // TestNewIdempotencyKeyIsARandomUUID checks that new idempotency keys are
 // distinct random UUIDs of version 4.
 func TestNewIdempotencyKeyIsARandomUUID(t *testing.T) {
