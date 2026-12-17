@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -173,10 +174,11 @@ func TestCallMaxRetryWaitZeroOverridesTheClient(t *testing.T) {
 }
 
 // TestCallOptionsValidateAtCallBoundary checks that invalid call options are
-// refused by every method, naming the option, before anything is sent.
+// refused by every method that accepts them, naming the option, before
+// anything is sent.
 func TestCallOptionsValidateAtCallBoundary(t *testing.T) {
 	t.Parallel()
-	methods := []struct {
+	requestMethods := []struct {
 		name string
 		call func(context.Context, *Client, ...RequestOption) error
 	}{
@@ -202,20 +204,25 @@ func TestCallOptionsValidateAtCallBoundary(t *testing.T) {
 			_, err := c.DeleteSearch(ctx, "abc", opts...)
 			return err
 		}},
-		{"PerformSearch", func(ctx context.Context, c *Client, opts ...RequestOption) error {
-			_, err := c.PerformSearch(ctx, []string{"coffee"}, nil, opts...)
-			return err
-		}},
 		{"StartSearch", func(ctx context.Context, c *Client, opts ...RequestOption) error {
 			_, err := c.StartSearch(ctx, []string{"coffee"}, nil, opts...)
 			return err
 		}},
-		{"WaitForSearch", func(ctx context.Context, c *Client, opts ...RequestOption) error {
+	}
+	waitMethods := []struct {
+		name string
+		call func(context.Context, *Client, ...WaitOption) error
+	}{
+		{"PerformSearch", func(ctx context.Context, c *Client, opts ...WaitOption) error {
+			_, err := c.PerformSearch(ctx, []string{"coffee"}, nil, opts...)
+			return err
+		}},
+		{"WaitForSearch", func(ctx context.Context, c *Client, opts ...WaitOption) error {
 			_, err := c.WaitForSearch(ctx, "abc", opts...)
 			return err
 		}},
 	}
-	invalid := []struct {
+	invalidRequest := []struct {
 		name string
 		arg  string
 		opt  RequestOption
@@ -224,24 +231,62 @@ func TestCallOptionsValidateAtCallBoundary(t *testing.T) {
 		{"negative request timeout", "WithCallRequestTimeout", WithCallRequestTimeout(-time.Second)},
 		{"negative max retries", "WithCallMaxRetries", WithCallMaxRetries(-1)},
 		{"negative max retry wait", "WithCallMaxRetryWait", WithCallMaxRetryWait(-time.Second)},
-		{"negative wait timeout", "WithWaitTimeout", WithWaitTimeout(-time.Second)},
 	}
-	for _, method := range methods {
-		for _, bad := range invalid {
+	checkInvalid := func(t *testing.T, err error, stack *fakeStack, argument string) {
+		t.Helper()
+		invalidErr, ok := errors.AsType[*InvalidArgumentError](err)
+		var got string
+		if invalidErr != nil {
+			got = invalidErr.Argument
+		}
+		if !ok || got != argument || len(stack.seen()) != 0 {
+			t.Errorf("err = %v, argument = %q, %d requests", err, got, len(stack.seen()))
+		}
+		mustContain(t, err.Error(), argument)
+	}
+	for _, method := range requestMethods {
+		for _, bad := range invalidRequest {
 			t.Run(method.name+"/"+bad.name, func(t *testing.T) {
 				t.Parallel()
 				stack := &fakeStack{}
-				err := method.call(t.Context(), newUnitClient(t, stack), bad.opt)
-				invalidErr, ok := errors.AsType[*InvalidArgumentError](err)
-				var argument string
-				if invalidErr != nil {
-					argument = invalidErr.Argument
-				}
-				if !ok || argument != bad.arg || len(stack.seen()) != 0 {
-					t.Errorf("err = %v, argument = %q, %d requests", err, argument, len(stack.seen()))
-				}
-				mustContain(t, err.Error(), bad.arg)
+				checkInvalid(t, method.call(t.Context(), newUnitClient(t, stack), bad.opt), stack, bad.arg)
 			})
 		}
+	}
+	for _, method := range waitMethods {
+		for _, bad := range invalidRequest {
+			t.Run(method.name+"/"+bad.name, func(t *testing.T) {
+				t.Parallel()
+				stack := &fakeStack{}
+				checkInvalid(t, method.call(t.Context(), newUnitClient(t, stack), bad.opt), stack, bad.arg)
+			})
+		}
+		t.Run(method.name+"/negative wait timeout", func(t *testing.T) {
+			t.Parallel()
+			stack := &fakeStack{}
+			checkInvalid(t, method.call(t.Context(), newUnitClient(t, stack), WithWaitTimeout(-time.Second)),
+				stack, "WithWaitTimeout")
+		})
+	}
+}
+
+// TestWaitOptionIsDistinctFromRequestOption checks the assignability rules
+// that decide which options compile: every RequestOption is accepted by the
+// wait calls, and a WaitOption is rejected by every method that takes only
+// RequestOption, such as GetAccount.
+func TestWaitOptionIsDistinctFromRequestOption(t *testing.T) {
+	t.Parallel()
+	requestType := reflect.TypeOf(WithCallRequestTimeout(time.Second))
+	waitType := reflect.TypeOf(WithWaitTimeout(time.Second))
+	waitOptionType := reflect.TypeOf((*WaitOption)(nil)).Elem()
+	requestOptionType := reflect.TypeOf(RequestOption{})
+	if requestType == waitType || requestOptionType == waitOptionType {
+		t.Error("WaitOption is the same type as RequestOption")
+	}
+	if !requestType.AssignableTo(waitOptionType) {
+		t.Error("a RequestOption isn't accepted by the wait calls")
+	}
+	if waitOptionType.AssignableTo(requestOptionType) || waitType.AssignableTo(requestOptionType) {
+		t.Error("a WaitOption would compile on GetAccount and other methods taking RequestOption")
 	}
 }

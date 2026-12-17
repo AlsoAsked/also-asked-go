@@ -115,14 +115,41 @@ func WithLogger(logger func(string)) ClientOption {
 }
 
 // RequestOption configures one call: [WithCallRequestTimeout],
-// [WithCallMaxRetries], [WithCallMaxRetryWait] or [WithWaitTimeout].
+// [WithCallMaxRetries] or [WithCallMaxRetryWait]. Every method accepts it.
 type RequestOption struct {
 	apply func(*callSettings)
 }
 
-// WaitOption is the option type of [WithWaitTimeout]. It is an alias of
-// [RequestOption], so every call option works on every method.
-type WaitOption = RequestOption
+// applyTo applies the option to a call's settings.
+func (o RequestOption) applyTo(s *callSettings) {
+	if o.apply != nil {
+		o.apply(s)
+	}
+}
+
+// callOption is what [Client.PerformSearch] and [Client.WaitForSearch] accept:
+// every [RequestOption] and [WaitOption] satisfies it.
+type callOption interface {
+	applyTo(*callSettings)
+}
+
+// WaitOption is the option type of [WithWaitTimeout], accepted by
+// [Client.PerformSearch] and [Client.WaitForSearch] along with every
+// [RequestOption]. It is distinct from [RequestOption]: no other method
+// accepts it, so passing WithWaitTimeout anywhere else doesn't compile.
+type WaitOption = callOption
+
+// waitOption is the concrete WaitOption.
+type waitOption struct {
+	apply func(*callSettings)
+}
+
+// applyTo applies the option to a call's settings.
+func (o waitOption) applyTo(s *callSettings) {
+	if o.apply != nil {
+		o.apply(s)
+	}
+}
 
 // callSettings are what a call's options record.
 type callSettings struct {
@@ -189,7 +216,7 @@ func WithCallMaxRetryWait(wait time.Duration) RequestOption {
 // makes [Client.PerformSearch] send its POST with async and poll, as a
 // [WithRequestTimeout] does. Default: 20 minutes.
 func WithWaitTimeout(timeout time.Duration) WaitOption {
-	return WaitOption{apply: func(s *callSettings) {
+	return waitOption{apply: func(s *callSettings) {
 		s.waitTimeout, s.waitTimeoutSet = timeout, true
 	}}
 }
@@ -198,10 +225,24 @@ func WithWaitTimeout(timeout time.Duration) WaitOption {
 func applyCallOptions(opts []RequestOption) (callSettings, error) {
 	var s callSettings
 	for _, opt := range opts {
-		if opt.apply != nil {
-			opt.apply(&s)
+		opt.applyTo(&s)
+	}
+	return validateCallSettings(s)
+}
+
+// applyWaitOptions applies the wait calls' options and validates them.
+func applyWaitOptions(opts []WaitOption) (callSettings, error) {
+	var s callSettings
+	for _, opt := range opts {
+		if opt != nil {
+			opt.applyTo(&s)
 		}
 	}
+	return validateCallSettings(s)
+}
+
+// validateCallSettings checks the limits a call's options recorded.
+func validateCallSettings(s callSettings) (callSettings, error) {
 	switch {
 	case s.requestTimeoutSet && s.requestTimeout <= 0:
 		return s, invalidArgument("WithCallRequestTimeout", "WithCallRequestTimeout must be a duration above zero.")

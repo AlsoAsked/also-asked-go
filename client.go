@@ -394,7 +394,11 @@ func (c *Client) PerformSearch(
 func (c *Client) StartSearch(
 	ctx context.Context, terms []string, options *SearchOptions, opts ...RequestOption,
 ) (*Search, error) {
-	return c.performOrStart(ctx, terms, options, false, opts)
+	waitOpts := make([]WaitOption, len(opts))
+	for i, opt := range opts {
+		waitOpts[i] = opt
+	}
+	return c.performOrStart(ctx, terms, options, false, waitOpts)
 }
 
 // searchRequest is the validated input of PerformSearch and StartSearch.
@@ -409,7 +413,7 @@ type searchRequest struct {
 // the terms, then the idempotency key (generated when the caller gave none),
 // the coordinates and, for a call that waits, the wait timeout.
 func (c *Client) validateSearch(
-	terms []string, options *SearchOptions, wait bool, callOpts []RequestOption,
+	terms []string, options *SearchOptions, wait bool, callOpts []WaitOption,
 ) (searchRequest, error) {
 	values, err := validateTerms(terms)
 	if err != nil {
@@ -425,7 +429,7 @@ func (c *Client) validateSearch(
 	if coordinatesErr := validateCoordinates(options.Coordinates); coordinatesErr != nil {
 		return searchRequest{}, coordinatesErr
 	}
-	call, callErr := applyCallOptions(callOpts)
+	call, callErr := applyWaitOptions(callOpts)
 	if callErr != nil {
 		return searchRequest{}, callErr
 	}
@@ -438,7 +442,7 @@ func (c *Client) validateSearch(
 
 // performOrStart is PerformSearch with wait, StartSearch without.
 func (c *Client) performOrStart(
-	ctx context.Context, terms []string, options *SearchOptions, wait bool, callOpts []RequestOption,
+	ctx context.Context, terms []string, options *SearchOptions, wait bool, callOpts []WaitOption,
 ) (*Search, error) {
 	if options == nil {
 		options = &SearchOptions{}
@@ -503,7 +507,7 @@ func (c *Client) WaitForSearch(ctx context.Context, searchID string, opts ...Wai
 	if err := validateSearchID(searchID); err != nil {
 		return nil, err
 	}
-	call, err := applyCallOptions(opts)
+	call, err := applyWaitOptions(opts)
 	if err != nil {
 		return nil, err
 	}
