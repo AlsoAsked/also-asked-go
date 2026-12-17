@@ -8,20 +8,24 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Added
 
-- Initial release.
-- `WithLogger` client option for human-readable request diagnostics.
+- The Go SDK: typed searches, search history, accounts, webhook verification and typed errors.
 - Per-call `WithCallRequestTimeout`, `WithCallMaxRetries` and `WithCallMaxRetryWait` overrides.
 
 ### Changed
 
-- Webhook verification checks the headers and timestamp tolerance before reading the request body.
+- **Breaking:** `WithLogger` takes a `*slog.Logger` and logs at debug level.
+- **Breaking:** `WaitOption` is distinct from `RequestOption`, so `WithWaitTimeout` only compiles on the wait calls.
+- **Breaking:** `WithRequestTimeout` bounds each whole attempt, body included, and defaults to 130 seconds for every operation.
+- **Breaking:** `VerifyWebhookRequest` caps the body at 32 MiB by default.
+- **Breaking:** A `Retry-After` seconds value that overflows the integer type is unparsable.
+- Default clients share one `http.DefaultTransport`.
+- Webhook timestamp messages and enum docs say the timestamp is outside the allowed window.
+- Webhook verification checks headers and timestamp tolerance before reading the body.
+- Large response bodies decode faster and use less memory.
 - Responses use the standard JSON and timestamp parsers, and the HTTP stack handles compression.
-- Request attempts use the HTTP stack's native timeout, and HTTP dates and base URLs use the standard parsers.
-- Webhook bodies created through API v1 are refused as malformed.
-- A retried DELETE that sees a typed not_found after an earlier lost or failed attempt succeeds without a confirming GET; a deadline that ends a rate-limit sleep is a timeout error.
-- Server-supplied response text and headers return as received and aren't redacted; API and webhook keys still never appear in SDK-generated messages, logs, string and debug forms, or transport causes.
+- Server-supplied response text and headers return as received; API and webhook keys never appear in SDK-generated messages or logs.
 
 ### Removed
 
-- `Client.Close`; the Go client owns no connection.
-- `Search.IsDeleted` and `SearchSummary.IsDeleted`; read the `Deleted` field instead.
+- **Breaking:** `Client.Close`; the Go client owns no connection.
+- **Breaking:** `Search.IsDeleted` and `SearchSummary.IsDeleted`; read the `Deleted` field instead.

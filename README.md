@@ -3,7 +3,6 @@
 The official Go client for the [AlsoAsked API](https://developers.alsoasked.com). Give it a list of terms and get back
 the People Also Ask questions for each one, as a tree of typed structs.
 
-> This is a pre-release; names may change before 1.0.0. Nothing is published yet.
 
 ## Install
 
@@ -157,7 +156,7 @@ func webhookHandler(
 	client *alsoasked.Client, signingKey string, jobs chan<- string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// net/http sets no body limit; VerifyWebhookRequest reads at most 1 GiB (WithMaxBodyBytes changes it).
+		// net/http sets no body limit; VerifyWebhookRequest reads at most 32 MiB (WithMaxBodyBytes changes it).
 		event, err := alsoasked.VerifyWebhookRequest(r, signingKey)
 		if err != nil {
 			w.WriteHeader(webhookErrorStatus(err))
@@ -332,19 +331,19 @@ values.
 | Option | Default | What it does |
 |---|---|---|
 | `WithEnvironment` | from the key | Insist on `alsoasked.EnvironmentSandbox` or `alsoasked.EnvironmentLive`; a key for the other one is a `*ConfigurationError`. Use it in tests. |
-| `WithRequestTimeout` | 30 seconds, or 130 for a synchronous one-term `PerformSearch` | Each attempt's time limit, as a request context deadline covering connection, response headers and body read; body reads also fail after 30 seconds without bytes. |
+| `WithRequestTimeout` | 130 seconds | Each attempt's total time limit, as a request context deadline covering connection, response headers and the body read; after the headers, body reads also fail after 30 seconds without bytes. |
 | `WithMaxRetries` | 2 | Automatic retries of no-response, 5xx (except 525 and 526) and non-poll 429 results; 0 turns those off, but 409 and poll-429 rules still apply. |
 | `WithMaxRetryWait` | 60 seconds | The longest usable `Retry-After` the SDK sleeps through before it returns the rate-limit error instead; a 429 without a usable `Retry-After` still retries with backoff, and polls are bounded by the wait timeout instead. |
-| `WithHTTPClient` | a client on a copy of `http.DefaultTransport` | Your own `*http.Client`, for its transport (TLS, proxy, connection pool). The SDK never follows a redirect, whatever the client's `CheckRedirect` says, and sets the time limits itself. |
+| `WithHTTPClient` | `http.DefaultTransport`, shared by every client | Your own `*http.Client`, for its transport (TLS, proxy, connection pool). The SDK never follows a redirect, whatever the client's `CheckRedirect` says, and sets the time limits itself. |
 | `WithBaseURL` | from the key | Another server, such as a mock. `NewClientFromEnv` also reads `ALSOASKED_BASE_URL`. |
 | `WithUserAgentSuffix` | none | Text added to the `User-Agent` header. |
-| `WithLogger` | none | A `func(string)` hook the SDK calls with human-readable request attempts, retries and responses; the API key and webhook signing key never appear. |
+| `WithLogger` | none | A `*slog.Logger` the SDK logs request diagnostics to at debug level, one per attempt, retry or response; the API key, webhook signing key, bodies and header maps never appear, and a panicking handler is caught. |
 
 Every API call takes a `context.Context` first: its deadline, or cancelling it, bounds the whole call, retries included.
 Every call also takes the per-call overrides `alsoasked.WithCallRequestTimeout`, `alsoasked.WithCallMaxRetries` and
 `alsoasked.WithCallMaxRetryWait`, and `PerformSearch` and `WaitForSearch` take `alsoasked.WithWaitTimeout` (20 minutes
-by default). By default the SDK uses `net/http`'s `http.DefaultTransport`, which reads `HTTP_PROXY`, `HTTPS_PROXY`
-and `NO_PROXY` and the system certificate pool; pass `WithHTTPClient` to change it.
+by default). By default the SDK uses `net/http`'s `http.DefaultTransport`, shared by every client it creates; it reads
+`HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` and the system certificate pool. Pass `WithHTTPClient` to change it.
 
 ## Testing
 

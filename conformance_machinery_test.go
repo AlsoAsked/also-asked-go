@@ -44,7 +44,7 @@ func selfRequest(ctx context.Context, t *testing.T) *http.Request {
 		t.Fatal(err)
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "also-asked-go/0.0.0 (go/1.27)")
+	req.Header.Set("User-Agent", "also-asked-go/1.0.0 (go/1.27)")
 	req.Header.Set("X-Api-Key", sandboxKey)
 	return req
 }

@@ -50,7 +50,7 @@ func webhookHandler(
 ) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// gin sets no body limit on c.Request.Body (MaxMultipartMemory only sizes multipart forms): the SDK's own
-		// applies, and VerifyWebhookRequest reads at most 1 GiB (WithMaxBodyBytes changes it). Don't bind the body
+		// applies, and VerifyWebhookRequest reads at most 32 MiB (WithMaxBodyBytes changes it). Don't bind the body
 		// first: it must reach VerifyWebhookRequest unread.
 		event, err := alsoasked.VerifyWebhookRequest(c.Request, signingKey)
 		if err != nil {
