@@ -148,15 +148,13 @@ fmt.Printf("%s: %s\n", search.ID, status)
 ## Webhooks
 
 `alsoasked.VerifyWebhookRequest` reads the request's body, verifies the signature and the timestamp, then returns the
-event with its search. With `net/http`, where `jobs` is the queue your worker reads and `startedHere` says whether
-this app started a search:
+event with its search. With `net/http`, where `jobs` is the queue your worker reads:
 
 <!-- snippet: webhooks_nethttp -->
 ```go
-// webhookHandler verifies a delivery and queues its search ID on jobs. startedHere reports whether this app started
-// a search.
+// webhookHandler verifies a delivery and queues its search ID on jobs.
 func webhookHandler(
-	client *alsoasked.Client, signingKey string, startedHere func(searchID string) bool, jobs chan<- string,
+	client *alsoasked.Client, signingKey string, jobs chan<- string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// net/http sets no body limit; VerifyWebhookRequest reads at most 1 GiB (WithMaxBodyBytes changes it).
@@ -165,15 +163,9 @@ func webhookHandler(
 			w.WriteHeader(webhookErrorStatus(err))
 			return
 		}
-		// One signing key signs live and sandbox: ignore the other environment's events. A version 1 body has no
-		// environment, so accept it only for a search this app started.
-		var ours bool
-		if event.Environment == nil {
-			ours = startedHere(event.Search.ID)
-		} else {
-			ours = *event.Environment == client.Environment()
-		}
-		if !ours {
+		// One signing key signs live and sandbox: ignore the other environment's events, and any with no
+		// environment.
+		if event.Environment == nil || *event.Environment != client.Environment() {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
@@ -213,8 +205,7 @@ func webhookErrorStatus(err error) int {
   log line, and a `*alsoasked.WebhookBodyTooLargeError` with 413, as the handler does.
 - Events can arrive when a search is created, when it starts and when it finishes, and one can be delivered more than
   once. Make the job safe to repeat: fetch the search with `GetSearch` and check `IsComplete()`.
-- One signing key signs live and sandbox events: ignore the other environment, and accept a version 1 body (which has
-  no environment) only for a search this app started.
+- One signing key signs live and sandbox events: ignore the other environment.
 
 The same handler on [chi](examples/webhooks/chi/main.go) and [gin](examples/webhooks/gin/main.go). If you have already
 read the body, `alsoasked.VerifyWebhook(rawBody, headers, signingKey)` does the same checks.
@@ -340,7 +331,7 @@ values.
 | Option | Default | What it does |
 |---|---|---|
 | `WithEnvironment` | from the key | Insist on `alsoasked.EnvironmentSandbox` or `alsoasked.EnvironmentLive`; a key for the other one is a `*ConfigurationError`. Use it in tests. |
-| `WithRequestTimeout` | 30 seconds, or 130 for a synchronous one-term `PerformSearch` | How long to wait for each response's headers; body reads have a separate 30-second inactivity limit. |
+| `WithRequestTimeout` | 30 seconds, or 130 for a synchronous one-term `PerformSearch` | Each attempt's time limit, as a request context deadline covering connection, response headers and body read; body reads also fail after 30 seconds without bytes. |
 | `WithMaxRetries` | 2 | Automatic retries of no-response, 5xx (except 525 and 526) and non-poll 429 results; 0 turns those off, but 409 and poll-429 rules still apply. |
 | `WithMaxRetryWait` | 60 seconds | The longest usable `Retry-After` the SDK sleeps through before it returns the rate-limit error instead; a 429 without a usable `Retry-After` still retries with backoff, and polls are bounded by the wait timeout instead. |
 | `WithHTTPClient` | a client on a copy of `http.DefaultTransport` | Your own `*http.Client`, for its transport (TLS, proxy, connection pool). The SDK never follows a redirect, whatever the client's `CheckRedirect` says, and sets the time limits itself. |

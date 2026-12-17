@@ -2,7 +2,6 @@ package alsoasked
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -322,8 +321,8 @@ func ctxErrOf(byCtx bool) error {
 
 // deadline builds the error of a call whose time limit passed: a wait-timeout
 // error once the search is known, an outcome-unknown error for an ambiguous
-// POST, the 429's own error for a rate-limited call, and a timeout otherwise.
-// byCtx says the context's deadline passed, not the wait timeout.
+// POST, and a timeout otherwise. byCtx says the context's deadline passed, not
+// the wait timeout.
 func (e *requestErrors) deadline(ex *exchange, r *reply, byCtx bool) error {
 	spec := ex.spec
 	meta, retryAfter := e.answer(ex, r, spec.idempotencyKey)
@@ -332,15 +331,6 @@ func (e *requestErrors) deadline(ex *exchange, r *reply, byCtx bool) error {
 	}
 	if pending := ex.ambiguousPost(); pending != nil {
 		return e.outcomeUnknown(ex, pending, r, e.lastAttemptError(ex), ctxErrOf(byCtx), nil)
-	}
-	if r != nil && r.status == http.StatusTooManyRequests {
-		err := e.errorFor(r, ex)
-		if byCtx {
-			if apiErr, ok := errors.AsType[*APIError](err); ok {
-				apiErr.cause = context.DeadlineExceeded
-			}
-		}
-		return err
 	}
 	cause := error(errWaitTimeout)
 	if byCtx {

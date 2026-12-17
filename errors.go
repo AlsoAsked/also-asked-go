@@ -133,21 +133,12 @@ type APIError struct {
 	// is safe.
 	Retryable bool
 
-	// cause is the context deadline that ended a 429 sleep, when the call ended by its
-	// context's deadline.
-	cause   error
 	message string
 }
 
 // Error returns the message: what happened, the request IDs, and what to do.
 func (e *APIError) Error() string {
 	return e.message
-}
-
-// Unwrap returns [context.DeadlineExceeded] when the caller's context deadline
-// ended a rate-limit sleep, and nil otherwise.
-func (e *APIError) Unwrap() error {
-	return e.cause
 }
 
 // Is reports whether target is the sentinel for the error's type, so
@@ -510,8 +501,9 @@ func (e *WebhookVerificationError) Error() string {
 
 // WebhookMalformedBodyError means an authentic webhook body is empty, not a
 // JSON object, or can't be decoded: one that starts with a UTF-8 byte order
-// mark, or whose event_id or id isn't a JSON string, included. Answer it with a
-// 2xx and log it: a retry rebuilds the same body.
+// mark, whose event_id or id isn't a JSON string, or one created through API
+// v1 (no event_id), included. Answer it with a 2xx and log it: a retry
+// rebuilds the same body.
 type WebhookMalformedBodyError struct {
 	// RequestID is always "": webhook deliveries have no request ID.
 	RequestID string
@@ -527,16 +519,20 @@ type WebhookMalformedBodyError struct {
 	SearchID string
 	// Retryable is always false.
 	Retryable bool
+
+	v1 bool
 }
 
 // Error returns the message, which says what is wrong with the body.
-func (*WebhookMalformedBodyError) Error() string {
+func (e *WebhookMalformedBodyError) Error() string {
+	if e.v1 {
+		return "The webhook body is authentic but the search was created through API v1, which this SDK doesn't decode."
+	}
 	return "The webhook body is authentic but empty, not a JSON object or can't be decoded."
 }
 
 // WebhookBodyTooLargeError means [VerifyWebhookRequest] read more than its body
-// cap, which it checks before the signature headers; answer it with 413 and log
-// it.
+// cap after its header checks passed; answer it with 413 and log it.
 type WebhookBodyTooLargeError struct {
 	// MaxBodyBytes is the cap that was exceeded.
 	MaxBodyBytes int64

@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"runtime/metrics"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 )
@@ -164,78 +163,6 @@ func envInt(t *testing.T, name string, fallback int) int {
 	return n
 }
 
-// memoryV1Body builds a v1 webhook body as the live API sends it: each query
-// lists its root results with their subtrees, then every descendant again at
-// the top level, with its own subtree.
-func memoryV1Body(terms, branch int) []byte {
-	var b bytes.Buffer
-	b.WriteString(`{"id":"abc123","status":"success","depth":3,"language":"en","region":"gb",` +
-		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z","queries":[`)
-	var level func(term int, position []int, depth int, copies *[]string) []string
-	level = func(term int, position []int, depth int, copies *[]string) []string {
-		var siblings []string
-		for i := 1; i <= branch; i++ {
-			here := append(append([]int(nil), position...), i)
-			var children []string
-			if depth < 3 {
-				children = level(term, here, depth+1, copies)
-			}
-			text := fmt.Sprintf(`{"question":"Question %d %v about broad beans and when to plant them out?","position":%v,`+
-				`"answer_excerpt":"An answer excerpt that is a sentence or two long, as real ones are, `+
-				`describing how and when to plant broad beans in %d.","answer_href":"https://example.com/page/%d/%v",`+
-				`"answer_page_title":"A page title | Example Gardening","ai_overview":true,`+
-				`"ai_overview_hrefs":["https://example.com/a/%d","https://example.com/b/%d"],`+
-				`"ai_overview_page_titles":["Title of the first page","Title of the second page"],"results":[%s]}`,
-				term, here, jsonInts(here), term, term, here, term, term, strings.Join(children, ","))
-			siblings = append(siblings, text)
-		}
-		if depth > 1 {
-			*copies = append(*copies, siblings...)
-		}
-		return siblings
-	}
-	for term := range terms {
-		if term > 0 {
-			b.WriteByte(',')
-		}
-		var copies []string
-		roots := level(term, nil, 1, &copies)
-		fmt.Fprintf(&b, `{"term":"term %d","language_fallback":false,"region_fallback":false,"results":[%s`, term,
-			strings.Join(roots, ","))
-		for _, text := range copies {
-			b.WriteByte(',')
-			b.WriteString(text)
-		}
-		b.WriteString(`]}`)
-	}
-	b.WriteString(`]}`)
-	return b.Bytes()
-}
-
-// TestDecodeWebhookV1MemoryReport logs the peak heap and the time of decoding
-// a generated v1 webhook body, with the settings of TestDecodeMemoryReport.
-func TestDecodeWebhookV1MemoryReport(t *testing.T) { //nolint:paralleltest // The measurement needs the process to itself.
-	if _, set := os.LookupEnv("ALSOASKED_MEMORY_REPORT"); !set { //nolint:forbidigo // A test-only switch.
-		t.Skip("set ALSOASKED_MEMORY_REPORT=1 to measure the decoder's memory")
-	}
-	terms, branch := envInt(t, "ALSOASKED_MEMORY_TERMS", 1000), envInt(t, "ALSOASKED_MEMORY_BRANCH", 8)
-	body := memoryV1Body(terms, branch)
-	t.Logf("v1 body: %d terms, branch %d, %d MB", terms, branch, len(body)>>20)
-	var count int
-	peak, allocated, took := newHeapSampler().measure(func() {
-		event, err := readWebhook(body)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		for range event.Search.ResultsDepthFirst() {
-			count++
-		}
-	})
-	t.Logf("readWebhook: %d results, peak heap above the baseline %d MB (%.1fx the body), allocated %d MB, took %v",
-		count, peak>>20, float64(peak)/float64(len(body)), allocated>>20, took.Round(time.Millisecond))
-}
-
 // TestMemoryReportBodiesDecode keeps the generated memory-report bodies
 // covered on every run, not only when ALSOASKED_MEMORY_REPORT is set, and
 // checks the sampler helper.
@@ -255,20 +182,6 @@ func TestMemoryReportBodiesDecode(t *testing.T) {
 	}
 	if want := 2 * (2 + 4 + 8); count != want {
 		t.Errorf("results = %d, want %d", count, want)
-	}
-	event, err := readWebhook(memoryV1Body(2, 2))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if event.Format != WebhookFormatV1 || len(event.Search.Queries) != 2 || !event.Search.IsComplete() {
-		t.Fatalf("event = %s, %d queries, complete %v", event.Format, len(event.Search.Queries), event.Search.IsComplete())
-	}
-	v1Count := 0
-	for range event.Search.ResultsDepthFirst() {
-		v1Count++
-	}
-	if v1Count == 0 {
-		t.Error("the v1 memory body decoded no results")
 	}
 	var ran bool
 	var decoded *Search

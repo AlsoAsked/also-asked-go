@@ -64,8 +64,8 @@ func FuzzDecodeResponseBodies(f *testing.F) {
 }
 
 // FuzzDecodeWebhookBody feeds arbitrary authentic bodies to the webhook
-// decoder, v1 normalisation included: the result is an event or a malformed
-// body error, never a panic.
+// decoder: the result is a v1.1 event or a malformed body error, never a
+// panic.
 func FuzzDecodeWebhookBody(f *testing.F) {
 	f.Add(alsoaskedtest.SampleWebhookBody())
 	for _, seed := range []string{
@@ -79,7 +79,7 @@ func FuzzDecodeWebhookBody(f *testing.F) {
 	f.Fuzz(func(t *testing.T, body []byte) {
 		event, err := readWebhook(body)
 		if err != nil {
-			if !errors.Is(err, errWebhookBody) && !errors.Is(err, errDecode) {
+			if !errors.Is(err, errWebhookBody) && !errors.Is(err, errWebhookV1) && !errors.Is(err, errDecode) {
 				t.Errorf("untyped webhook body error: %v", err)
 			}
 			return

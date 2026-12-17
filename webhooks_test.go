@@ -136,6 +136,22 @@ func TestWebhookChecksRunInTheFixedOrder(t *testing.T) {
 	}
 }
 
+// TestAV1BodyIsMalformedWithTheAPIv1Message checks that a body without
+// event_id is refused as created through API v1.
+func TestAV1BodyIsMalformedWithTheAPIv1Message(t *testing.T) {
+	t.Parallel()
+	const key = "k3y-with-no-hex"
+	body := []byte(`{"id":"a","status":"success","queries":[]}`)
+	headers := alsoaskedtest.SignWebhookForTesting(body, key, time.Now())
+	_, err := alsoasked.VerifyWebhook(body, headers, key)
+	if !isMalformed(err) {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(err.Error(), "API v1") {
+		t.Errorf("message = %q", err)
+	}
+}
+
 func isMalformed(err error) bool {
 	_, ok := errors.AsType[*alsoasked.WebhookMalformedBodyError](err)
 	return ok

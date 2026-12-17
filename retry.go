@@ -2,7 +2,6 @@ package alsoasked
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -137,14 +136,9 @@ func (l *retryLoop) step(ctx context.Context, ex *exchange, s *sent) (*outcome, 
 func (l *retryLoop) handleResponse(ctx context.Context, ex *exchange, s *sent) (*outcome, error) {
 	r := s.reply
 	whole := s.kind == sentWhole
-	if whole {
-		confirmed, err := l.confirmedDeleted(ctx, ex, r, s.timeout)
-		if err != nil {
-			return nil, err
-		}
-		if confirmed {
-			return l.done(ex, r), nil
-		}
+	if whole && ex.spec.method == http.MethodDelete && r.status == http.StatusNotFound &&
+		ex.attemptNumber > 1 && ex.sawUncertainFailure && r.parsedBody().kind == "not_found" {
+		return l.done(ex, r), nil
 	}
 	act := l.classify(ex, r)
 	switch {
@@ -278,36 +272,4 @@ func (l *retryLoop) retryConnection(ctx context.Context, ex *exchange, s *sent) 
 	}
 	l.logf("%s %s attempt %d retrying after no usable response", spec.method, spec.path, ex.attemptNumber)
 	return nil
-}
-
-// confirmedDeleted confirms, with one GET, the deletion of a retried DELETE
-// that got a typed not_found.
-func (l *retryLoop) confirmedDeleted(
-	ctx context.Context, ex *exchange, r *reply, requestTimeout time.Duration,
-) (bool, error) {
-	spec := ex.spec
-	if spec.deleteSearchID == "" || r.status != http.StatusNotFound || ex.attemptNumber <= 1 ||
-		!ex.sawUncertainFailure || r.parsedBody().kind != "not_found" {
-		return false, nil
-	}
-	confirmation, err := l.request(ctx, &requestSpec{
-		method:         http.MethodGet,
-		path:           searchPath(spec.deleteSearchID),
-		requestTimeout: requestTimeout,
-		maxRetries:     spec.maxRetries,
-		maxRetryWait:   spec.maxRetryWait,
-		waitBound:      spec.waitBound,
-		ctxBound:       spec.ctxBound,
-	})
-	if err != nil {
-		if l.ctxEnd(ctx) != endNone {
-			return false, err
-		}
-		return false, nil
-	}
-	var body struct {
-		Deleted optBool `json:"deleted"`
-	}
-	_ = json.Unmarshal(confirmation.reply.body, &body)
-	return body.Deleted.v, nil
 }

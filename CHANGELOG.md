@@ -16,6 +16,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 - Webhook verification checks the headers and timestamp tolerance before reading the request body.
 - Responses use the standard JSON and timestamp parsers, and the HTTP stack handles compression.
+- Request attempts use the HTTP stack's native timeout, and HTTP dates and base URLs use the standard parsers.
+- Webhook bodies created through API v1 are refused as malformed.
+- A retried DELETE that sees a typed not_found after an earlier lost or failed attempt succeeds without a confirming GET; a deadline that ends a rate-limit sleep is a timeout error.
 
 ### Removed
 

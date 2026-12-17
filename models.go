@@ -162,9 +162,8 @@ type Query struct {
 	// characters at the start and end. Trim your terms before matching queries to
 	// them.
 	Term string `json:"term"`
-	// Status is the raw query status; "" when the API sent none, as a v1 webhook
-	// body does for a query without results. Use [Query.IsSuccess] rather than
-	// comparing it with a list of constants.
+	// Status is the raw query status; "" when the API sent none. Use
+	// [Query.IsSuccess] rather than comparing it with a list of constants.
 	Status QueryStatus `json:"status"`
 	// LanguageFallback is true when the server searched the region's default
 	// language instead; nil when the API didn't say.
@@ -332,17 +331,16 @@ type ResponseMeta struct {
 // [VerifyWebhookRequest] return it.
 type WebhookEvent struct {
 	// EventID identifies the event; the same on every retry of a delivery, so
-	// deduplicate on it. Nil for a v1 body.
+	// deduplicate on it.
 	EventID *string `json:"event_id,omitzero"`
-	// Format is the body format, v1.1 or v1. The SDK derives it (v1.1 when the
-	// body has an event_id), so its JSON name is the SDK's own.
+	// Format is the body format, v1.1. The SDK derives it, so its JSON name is the
+	// SDK's own.
 	Format WebhookFormat `json:"format"`
-	// Type is the signed body's event type (wire name event_type); nil for a v1
-	// body. Branch on Search.Status, not on it.
+	// Type is the signed body's event type (wire name event_type); branch on
+	// Search.Status, not on it.
 	Type *WebhookEventType `json:"event_type,omitzero"`
-	// Environment is the API the search was made on; nil for a v1 body. Ignore
-	// events from the environment your app isn't set up for, because one signing
-	// key signs both.
+	// Environment is the API the search was made on. Ignore events from the
+	// environment your app isn't set up for, because one signing key signs both.
 	Environment *Environment `json:"environment,omitzero"`
 	// Search is the search the event is about, as GetSearch would return it,
 	// without Meta.

@@ -317,7 +317,6 @@ func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...Requ
 		return nil, idErr
 	}
 	spec := c.newSpec(ctx, http.MethodDelete, searchPath(searchID), call)
-	spec.deleteSearchID = searchID
 	out, err := c.loop.request(ctx, spec)
 	if err != nil {
 		return nil, err
@@ -395,8 +394,8 @@ func (c *Client) PerformSearch(
 // Worst case under the defaults: about 2.8 minutes to the last response
 // headers, the 15-second budget of an idempotency_key_in_progress 409 included.
 // Any other 409 is never retried. When ctx's deadline ends the call, the error
-// is a [*SearchOutcomeUnknownError] after an ambiguous attempt, the 429's
-// [*APIError] when it ends a 429 sleep, and an [*APITimeoutError] otherwise.
+// is a [*SearchOutcomeUnknownError] after an ambiguous attempt, or an
+// [*APITimeoutError] otherwise.
 func (c *Client) StartSearch(
 	ctx context.Context, terms []string, options *SearchOptions, opts ...RequestOption,
 ) (*Search, error) {

@@ -273,34 +273,3 @@ func TestDecodeRefusesWhatIsNotJSONObjectText(t *testing.T) {
 		t.Error("a webhook body with a BOM decoded")
 	}
 }
-
-// TestV1CopiesAreFoundByTheirValue checks the v1 normalisation on bodies the
-// vectors don't cover: a copy is a subtree equal as JSON, however its numbers
-// and strings are spelled, and unknown fields count.
-func TestV1CopiesAreFoundByTheirValue(t *testing.T) {
-	t.Parallel()
-	for name, test := range map[string]struct {
-		body string
-		want int
-	}{
-		"numbers by value":    {`[{"question":"q","results":[{"question":"c","position":[1,1]}]},{"question":"c","position":[1.0,1e0]}]`, 1},
-		"strings by text":     {`[{"question":"q","results":[{"question":"cA"}]},{"question":"c\u0041"}]`, 1},
-		"unknown fields":      {`[{"question":"q","results":[{"x":1,"y":[2,{"b":1,"a":2}]}]},{"y":[2,{"a":2,"b":1}],"x":1.0}]`, 1},
-		"another unknown":     {`[{"question":"q","results":[{"x":1}]},{"x":2}]`, 2},
-		"a missing field":     {`[{"question":"q","results":[{"question":"c"}]},{"question":"c","answer_href":null}]`, 2},
-		"a repeated key":      {`[{"results":[{"x":1}]},{"x":2,"x":1}]`, 1},
-		"a root like a child": {`[{"question":"q","results":[{"question":"c"}]},{"question":"c"},{"question":"c"}]`, 2},
-	} {
-		body := `{"id":"a","status":"success","queries":[{"results":` + test.body + `}]}`
-		event, err := readWebhook([]byte(body))
-		if err != nil || len(event.Search.Queries) != 1 || len(event.Search.Queries[0].Results) != test.want {
-			t.Errorf("%s: %+v, %v", name, event, err)
-			continue
-		}
-		for i, result := range event.Search.Queries[0].Results {
-			if len(result.Position) != 1 || result.Position[0] != i+1 {
-				t.Errorf("%s: root %d has position %v", name, i, result.Position)
-			}
-		}
-	}
-}

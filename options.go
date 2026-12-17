@@ -23,28 +23,26 @@ func WithEnvironment(environment Environment) ClientOption {
 
 // WithBaseURL sets the API's base URL: an https origin plus the version path,
 // such as https://sandbox.alsoaskedapi.com/v1.1. Plain http is allowed only to
-// a loopback host as written: localhost, a four-part 127.x.y.z or [::1]. It
-// replaces the base URL the key's prefix picks, and a key with an unrecognised
-// prefix is accepted; the environment is still read from a recognised prefix,
-// and [WithEnvironment] is still checked against it. Default: from the key's
-// prefix.
+// a host the standard URL parser reports as loopback. It replaces the base URL
+// the key's prefix picks, and a key with an unrecognised prefix is accepted;
+// the environment is still read from a recognised prefix, and [WithEnvironment]
+// is still checked against it. Default: from the key's prefix.
 //
-// The URL is never trimmed. After one trailing slash is removed, [NewClient]
-// returns a [*ConfigurationError] for a base URL with whitespace or a control
-// character anywhere, a backslash anywhere, a path segment of . or ..
-// (written or percent-encoded), an empty path, a last path segment of v1 (use
-// /v1.1), an empty path segment, userinfo, a query or a fragment (even an
-// empty one), an empty or non-ASCII host, or a port that is empty (a trailing
-// colon) or outside 1 to 65535. The message never contains the key or the
-// userinfo.
+// The URL is parsed with net/url and never trimmed. After one trailing slash is
+// removed, [NewClient] returns a [*ConfigurationError] when its scheme isn't
+// https, or http to a non-loopback host; when it has userinfo, a query or a
+// fragment; when its path is empty; or when its last path segment is exactly
+// v1 (use /v1.1). The message never contains the key or the userinfo.
 func WithBaseURL(baseURL string) ClientOption {
 	return ClientOption{apply: func(s *settings) {
 		s.baseURL, s.baseURLSet = baseURL, true
 	}}
 }
 
-// WithRequestTimeout sets the time limit of each attempt, measured to the
-// response headers; when set, it applies to every request. It must be positive:
+// WithRequestTimeout sets each attempt's time limit with the standard request
+// context deadline, covering connection, response headers and body read on
+// the HTTP stack's native timeout; when set, it applies to every request. Body
+// reads also fail after 30 seconds without body bytes. It must be positive:
 // zero or below is a [*ConfigurationError] from [NewClient]. Default: 130
 // seconds for a synchronous POST /search, 30 seconds for everything else. A
 // value below about 100 seconds makes [Client.PerformSearch] send its POST with
@@ -181,8 +179,7 @@ func WithCallMaxRetryWait(wait time.Duration) RequestOption {
 // [Client.WaitForSearch], measured from the start of the call and including
 // reading the final body. Once the search ID is known, a wait that runs out
 // returns a [*SearchWaitTimeoutError]. Before that, it returns a
-// [*SearchOutcomeUnknownError] after an ambiguous attempt, the 429's
-// [*APIError] matching [ErrRateLimit] when it ends a 429 sleep, and an
+// [*SearchOutcomeUnknownError] after an ambiguous attempt and an
 // [*APITimeoutError] otherwise.
 //
 // WaitForSearch's first GET isn't capped by it, so 0 is valid: WaitForSearch

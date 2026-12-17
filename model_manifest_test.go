@@ -166,10 +166,7 @@ func TestModelDecodersMatchManifestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	event, err := readWebhook([]byte(`{"id":"id"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	event := &WebhookEvent{Format: WebhookFormatV11}
 	fieldErrors := decodeFieldErrors(wireFieldErrors{{}})
 	defaults := map[string]any{
 		"Search":        search,
@@ -187,7 +184,8 @@ func TestModelDecodersMatchManifestDefaults(t *testing.T) {
 	for name, instance := range defaults {
 		value := reflect.ValueOf(instance).Elem()
 		for _, field := range manifest.Models[name].Fields {
-			if field.Missing == "error" || (name == "WebhookEvent" && field.Concept == "search") {
+			if field.Missing == "error" || field.Missing == "malformed" ||
+				(name == "WebhookEvent" && field.Concept == "search") {
 				continue
 			}
 			goField := value.FieldByName(exportedGoName(field.Concept))
@@ -207,7 +205,7 @@ func manifestDefault(typ reflect.Type, missing any) any {
 	case "1970-01-01T00:00:00Z":
 		return epoch()
 	case "derived":
-		return reflect.ValueOf("v1").Convert(typ).Interface()
+		return reflect.ValueOf("v1.1").Convert(typ).Interface()
 	}
 	value := reflect.ValueOf(missing)
 	switch typ.Kind() {

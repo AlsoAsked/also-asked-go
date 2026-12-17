@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha512"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -200,7 +201,11 @@ func verifyChecked(rawBody []byte, timestamp, signature, signingKey string) (*We
 	}
 	event, err := readWebhook(rawBody)
 	if err != nil {
-		return nil, &WebhookMalformedBodyError{}
+		malformed := &WebhookMalformedBodyError{}
+		if errors.Is(err, errWebhookV1) {
+			malformed.v1 = true
+		}
+		return nil, malformed
 	}
 	return event, nil
 }

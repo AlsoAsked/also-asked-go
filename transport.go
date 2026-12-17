@@ -25,7 +25,7 @@ func (*timeoutError) Timeout() bool {
 }
 
 var (
-	errHeadersTimeout = &timeoutError{text: "the response headers didn't arrive within the request timeout"}
+	errRequestTimeout = &timeoutError{text: "the request timeout passed"}
 	errBodyTimeout    = &timeoutError{text: "no body bytes arrived within the body inactivity limit"}
 	errWaitTimeout    = &timeoutError{text: "the wait timeout passed"}
 )
@@ -74,8 +74,10 @@ func (t *transport) attempt(ctx context.Context, ex *exchange) *sent {
 		facts.kind, facts.err, facts.local = sentNone, err, true
 		return &facts
 	}
-	attemptCtx, cancel := context.WithCancelCause(ctx)
+	baseCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	attemptCtx, stopTimeout := context.WithTimeoutCause(baseCtx, timeout, errRequestTimeout)
+	defer stopTimeout()
 	req, err := t.newRequest(attemptCtx, ex, body)
 	if err != nil {
 		facts.kind, facts.err, facts.local = sentNone, err, true
@@ -84,14 +86,12 @@ func (t *transport) attempt(ctx context.Context, ex *exchange) *sent {
 	if t.cfg.seams.onAttempt != nil {
 		t.cfg.seams.onAttempt(req, timeout)
 	}
-	headerTimer := time.AfterFunc(timeout, func() { cancel(errHeadersTimeout) })
 	resp, err := t.client.Do(req)
-	headerTimer.Stop()
 	if err != nil {
 		return t.failed(attemptCtx, ex, err, nil, facts)
 	}
 	defer resp.Body.Close()
-	data, err := t.readBody(attemptCtx, cancel, ex, resp.Body)
+	data, err := t.readBody(attemptCtx, cancel, resp.Body)
 	if err != nil {
 		return t.failed(attemptCtx, ex, err, resp, facts)
 	}
@@ -149,22 +149,14 @@ func (t *transport) newRequest(ctx context.Context, ex *exchange, body []byte) (
 	return req, nil
 }
 
-// readBody reads the whole body, each read under the body inactivity limit,
-// the wait bound and the context's deadline.
+// readBody reads the whole body, each gap without body bytes bounded by the
+// body inactivity limit; the attempt's client timeout and the context bound
+// the attempt.
 func (t *transport) readBody(
-	ctx context.Context, cancel context.CancelCauseFunc, ex *exchange, body io.Reader,
+	ctx context.Context, cancel context.CancelCauseFunc, body io.Reader,
 ) ([]byte, error) {
-	limit := func() time.Duration {
-		d := t.cfg.seams.bodyInactivityLimit
-		if wb := ex.attemptWaitBound(); wb != nil {
-			d = min(d, wb.remaining())
-		}
-		if cb := ex.spec.ctxBound; cb != nil {
-			d = min(d, cb.remaining())
-		}
-		return max(d, time.Millisecond)
-	}
-	timer := time.AfterFunc(limit(), func() { cancel(errBodyTimeout) })
+	limit := max(t.cfg.seams.bodyInactivityLimit, time.Millisecond)
+	timer := time.AfterFunc(limit, func() { cancel(errBodyTimeout) })
 	defer timer.Stop()
 	buf := make([]byte, 0, 512)
 	for {
@@ -180,7 +172,7 @@ func (t *transport) readBody(
 			return nil, err //nolint:wrapcheck // The retry loop reports it as the attempt's failure.
 		}
 		if n > 0 {
-			timer.Reset(limit())
+			timer.Reset(limit)
 		}
 		if len(buf) == cap(buf) {
 			buf = append(buf, 0)[:len(buf)]
@@ -193,14 +185,20 @@ func (t *transport) readBody(
 // the contract says of ApiTimeoutError; a cancel is not.
 func (t *transport) failed(attemptCtx context.Context, ex *exchange, err error, resp *http.Response, facts sent) *sent {
 	var timeout *timeoutError
+	var netTimeout interface{ Timeout() bool }
 	cause := context.Cause(attemptCtx)
+	deadline := errors.Is(cause, context.DeadlineExceeded) ||
+		(ex.spec.ctxBound != nil && ex.spec.ctxBound.expired())
 	switch {
-	case errors.Is(cause, context.DeadlineExceeded) || ex.spec.ctxBound.expired():
+	case deadline:
 		facts.timedOut = true
 		err = context.DeadlineExceeded
 	case errors.As(cause, &timeout):
 		facts.timedOut = true
 		err = timeout
+	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netTimeout) && netTimeout.Timeout()):
+		facts.timedOut = true
+		err = &timeoutError{text: "the request timed out"}
 	}
 	facts.err = err
 	if resp == nil {

@@ -150,9 +150,6 @@ type requestSpec struct {
 	firstAttemptUnbounded bool
 	// search is the search POST or poll this request is, or nil.
 	search *searchCall
-	// deleteSearchID is the search a DELETE removes, which a retried DELETE
-	// confirms with one GET.
-	deleteSearchID string
 }
 
 // pendingPost is the unresolved search POST of an exchange.

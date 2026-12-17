@@ -567,32 +567,46 @@ func TestTypedErrorsMatchTheirSentinels(t *testing.T) {
 	})
 }
 
-// TestADeleteThatLostItsResponseIsConfirmedByAGet checks that A delete that
-// lost its response is confirmed by A get.
-func TestADeleteThatLostItsResponseIsConfirmedByAGet(t *testing.T) {
+// TestADeleteNotFoundAfterAnUncertainAttemptSucceeds checks that a typed
+// not_found counts as success after an earlier no-response or 5xx, without a
+// confirming GET; a 429 alone does not make the not_found a success.
+func TestADeleteNotFoundAfterAnUncertainAttemptSucceeds(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		t.Helper()
-		notFound := jsonReply(http.StatusNotFound, `{"status":"not_found","message":"No such search."}`, "X-Request-Id", "req_d")
-		stack := &fakeStack{script: []reply0{
-			{status: http.StatusServiceUnavailable}, notFound, jsonReply(http.StatusOK, `{"id":"abc","deleted":true}`),
-		}}
-		meta, err := newUnitClient(t, stack).DeleteSearch(t.Context(), "abc")
-		if err != nil || meta.RequestID != "req_d" {
-			t.Fatalf("meta = %+v, err = %v", meta, err)
-		}
-		seen := stack.seen()
-		if len(seen) != 3 || seen[0].method != http.MethodDelete || seen[2].method != http.MethodGet {
-			t.Errorf("requests = %+v", seen)
-		}
-
-		unconfirmed := &fakeStack{script: []reply0{
-			{status: http.StatusServiceUnavailable}, notFound, jsonReply(http.StatusOK, `{"id":"abc","deleted":false}`),
-		}}
-		_, err = newUnitClient(t, unconfirmed).DeleteSearch(t.Context(), "abc")
-		if !errors.Is(err, ErrNotFound) {
-			t.Errorf("err = %v", err)
-		}
+	notFound := jsonReply(http.StatusNotFound, `{"status":"not_found","message":"No such search."}`, "X-Request-Id", "req_d")
+	serverError := jsonReply(http.StatusServiceUnavailable, `{"status":"internal_server","message":"Oops."}`)
+	rateLimited := jsonReply(http.StatusTooManyRequests, `{"status":"rate_limit_exceeded","message":"Slow."}`, "Retry-After", "1")
+	for name, script := range map[string][]reply0{
+		"after lost response": {jsonReply(http.StatusServiceUnavailable, `{"status":"internal_server","message":"Oops."}`), notFound},
+		"5xx then 429":        {serverError, rateLimited, notFound},
+		"429 then 5xx":        {rateLimited, serverError, notFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				t.Helper()
+				stack := &fakeStack{script: script}
+				meta, err := newUnitClient(t, stack).DeleteSearch(t.Context(), "abc")
+				if err != nil || meta.RequestID != "req_d" {
+					t.Fatalf("meta = %+v, err = %v", meta, err)
+				}
+				for _, req := range stack.seen() {
+					if req.method != http.MethodDelete {
+						t.Errorf("request method = %s, want DELETE only", req.method)
+					}
+				}
+			})
+		})
+	}
+	t.Run("429 then not found", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			t.Helper()
+			stack := &fakeStack{script: []reply0{rateLimited, notFound}}
+			_, err := newUnitClient(t, stack).DeleteSearch(t.Context(), "abc")
+			if !errors.Is(err, ErrNotFound) || len(stack.seen()) != 2 {
+				t.Errorf("err = %v, %d requests", err, len(stack.seen()))
+			}
+		})
 	})
 }
 
@@ -608,36 +622,6 @@ func TestADeleteNotFoundOnTheFirstAttemptIsReturned(t *testing.T) {
 			t.Errorf("err = %v", err)
 		}
 	})
-}
-
-// TestADeleteConfirmingGetFollowsA5xxAndA429InEitherOrder checks that a typed
-// not_found after a 5xx and a 429, in either order, is confirmed by the GET.
-func TestADeleteConfirmingGetFollowsA5xxAndA429InEitherOrder(t *testing.T) {
-	t.Parallel()
-	notFound := jsonReply(http.StatusNotFound, `{"status":"not_found","message":"No such search."}`, "X-Request-Id", "req_d")
-	serverError := jsonReply(http.StatusServiceUnavailable, `{"status":"internal_server","message":"Oops."}`)
-	rateLimited := jsonReply(http.StatusTooManyRequests, `{"status":"rate_limit_exceeded","message":"Slow."}`, "Retry-After", "1")
-	for name, first := range map[string][]reply0{
-		"5xx then 429": {serverError, rateLimited, notFound, jsonReply(http.StatusOK, `{"id":"abc","deleted":true}`)},
-		"429 then 5xx": {rateLimited, serverError, notFound, jsonReply(http.StatusOK, `{"id":"abc","deleted":true}`)},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				t.Helper()
-				stack := &fakeStack{script: first}
-				meta, err := newUnitClient(t, stack).DeleteSearch(t.Context(), "abc")
-				if err != nil || meta.RequestID != "req_d" {
-					t.Fatalf("meta = %+v, err = %v", meta, err)
-				}
-				seen := stack.seen()
-				if len(seen) != 4 || seen[0].method != http.MethodDelete || seen[1].method != http.MethodDelete ||
-					seen[2].method != http.MethodDelete || seen[3].method != http.MethodGet {
-					t.Errorf("requests = %+v", seen)
-				}
-			})
-		})
-	}
 }
 
 // TestWaitForSearchWithAZeroTimeoutReadsOnce checks that wait for search

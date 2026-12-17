@@ -85,15 +85,12 @@ const (
 	WebhookEventTypeSearchFailed WebhookEventType = "search_failed"
 )
 
-// WebhookFormat is the body format of a webhook event, derived by the SDK: v1.1
-// when the body has an event_id, otherwise v1.
+// WebhookFormat is the body format of a webhook event.
 type WebhookFormat string
 
 const (
-	// WebhookFormatV1 is the v1 body of a search made through API v1 ("v1"), parsed
-	// best-effort.
-	WebhookFormatV1 WebhookFormat = "v1"
-	// WebhookFormatV11 is the v1.1 body ("v1.1").
+	// WebhookFormatV11 is the v1.1 body ("v1.1"), the only format the SDK
+	// decodes.
 	WebhookFormatV11 WebhookFormat = "v1.1"
 )
 

@@ -1,14 +1,12 @@
 package alsoasked
 
 import (
+	"net"
 	"net/http"
 	"net/url"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 )
 
 // config is the validated, immutable configuration of a client.
@@ -46,10 +44,7 @@ type settings struct {
 	seams             *seams
 }
 
-const (
-	unrecognisedPrefix = "The API key's prefix isn't recognised; pass WithBaseURL to use it."
-	maxPort            = 65535
-)
+const unrecognisedPrefix = "The API key's prefix isn't recognised; pass WithBaseURL to use it."
 
 // newConfig applies opts and validates the result.
 func newConfig(apiKey string, opts []ClientOption) (*config, error) {
@@ -195,160 +190,47 @@ func validateUserAgentSuffix(suffix string) error {
 	return nil
 }
 
-// rawURL holds the parts of a base URL as written, before any parser
-// normalises them.
-type rawURL struct {
-	scheme      string
-	host        string
-	port        string
-	hasPort     bool
-	path        string
-	hasUserinfo bool
-}
-
-// splitBaseURL splits candidate into its scheme, authority and path; ok is
-// false when it has no scheme://.
-func splitBaseURL(candidate string) (parts rawURL, ok bool) {
-	scheme, rest, found := strings.Cut(candidate, "://")
-	if !found || scheme == "" {
-		return rawURL{}, false
-	}
-	end := strings.IndexAny(rest, "/?#")
-	authority, path := rest, ""
-	if end != -1 {
-		authority, path = rest[:end], rest[end:]
-	}
-	at := strings.LastIndexByte(authority, '@')
-	hostPort := authority[at+1:]
-	host, port, hasPort := hostPort, "", false
-	if i := strings.LastIndexByte(hostPort, ':'); i != -1 && !strings.HasSuffix(hostPort, "]") {
-		host, port, hasPort = hostPort[:i], hostPort[i+1:], true
-	}
-	return rawURL{
-		scheme: strings.ToLower(scheme), host: host, port: port, hasPort: hasPort, path: path, hasUserinfo: at != -1,
-	}, true
-}
-
-// isLoopback reports whether host, as written, is a loopback host for plain
-// http: localhost, a four-part dotted-decimal 127.x.y.z, or [::1].
-func isLoopback(host string) bool {
-	if strings.EqualFold(host, "localhost") || host == "[::1]" {
+// isLoopbackHost reports whether host is a loopback host for plain http:
+// localhost, or an IP address the standard parser reports as loopback.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
 		return true
 	}
-	octets := strings.Split(host, ".")
-	if len(octets) != 4 || octets[0] != "127" {
-		return false
-	}
-	for _, octet := range octets[1:] {
-		if !isDecimalOctet(octet) {
-			return false
-		}
-	}
-	return true
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
-// isDecimalOctet reports whether s is 0 to 255 written without leading zeros.
-func isDecimalOctet(s string) bool {
-	if s == "" || len(s) > 3 || (len(s) > 1 && s[0] == '0') {
-		return false
-	}
-	n, err := strconv.Atoi(s)
-	return err == nil && allDigits(s) && n <= 255
-}
-
-func hasEdgeSpace(s string) bool {
-	first, _ := utf8.DecodeRuneInString(s)
-	last, _ := utf8.DecodeLastRuneInString(s)
-	return unicode.IsSpace(first) || unicode.IsSpace(last)
-}
-
-// validateBaseURL checks a base URL as written: it is never trimmed or
-// normalised. It returns the URL without its one trailing slash.
+// validateBaseURL parses baseURL with the standard URL parser and returns it
+// without one trailing slash from its path.
 func validateBaseURL(baseURL string) (string, error) {
-	if baseURL == "" {
-		return "", configurationError("The base URL is empty. Include the API version, for example " + liveBaseURL + ".")
-	}
-	candidate := strings.TrimSuffix(baseURL, "/")
-	if hasEdgeSpace(baseURL) || hasEdgeSpace(candidate) {
-		return "", configurationError("The base URL has leading or trailing whitespace, which the SDK never trims.")
-	}
-	for _, r := range baseURL {
-		if unicode.IsSpace(r) || unicode.IsControl(r) {
-			return "", configurationError("The base URL contains whitespace or control characters.")
-		}
-	}
-	if strings.ContainsRune(baseURL, '\\') {
-		return "", configurationError("The base URL must not contain a backslash.")
-	}
-	// The parser's own error text would repeat the URL, which may hold userinfo, so none of it is used.
-	parts, ok := splitBaseURL(candidate)
-	if _, err := url.Parse(candidate); !ok || err != nil {
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
 		return "", configurationError("The base URL isn't a valid URL.")
 	}
-	if parts.scheme != "https" && parts.scheme != "http" {
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "https" && scheme != "http" {
 		return "", configurationError("The base URL must be an https URL, except to a loopback host.")
 	}
-	if parts.hasUserinfo {
+	if parsed.User != nil {
 		return "", configurationError("The base URL must not hold a user name or password; the API key goes in the apiKey argument.")
 	}
-	if strings.ContainsAny(candidate, "?#") {
+	if parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
 		return "", configurationError("The base URL must not have a query or a fragment.")
 	}
-	if err := checkHost(parts); err != nil {
-		return "", err
+	if parsed.Hostname() == "" {
+		return "", configurationError("The base URL has no host.")
 	}
-	if err := checkPath(candidate, parts.path); err != nil {
-		return "", err
-	}
-	if parts.scheme == "http" && !isLoopback(parts.host) {
+	if scheme == "http" && !isLoopbackHost(parsed.Hostname()) {
 		return "", configurationError("Plain http base URLs are allowed only to a loopback host.")
 	}
-	return candidate, nil
-}
-
-// checkHost refuses an empty or non-ASCII host and a port outside 1 to 65535.
-func checkHost(parts rawURL) error {
-	if parts.host == "" {
-		return configurationError("The base URL has no host.")
+	parsed.Path = strings.TrimSuffix(parsed.Path, "/")
+	parsed.RawPath = ""
+	if parsed.Path == "" {
+		return "", configurationError("The base URL " + parsed.String() + " has no path. Include the API version, for example " + liveBaseURL + ".")
 	}
-	for i := range len(parts.host) {
-		if parts.host[i] < '!' || parts.host[i] > '~' {
-			return configurationError("The base URL host must be ASCII; write an internationalised name in its xn-- form.")
-		}
-	}
-	if !parts.hasPort {
-		return nil
-	}
-	port, err := strconv.Atoi(parts.port)
-	if err != nil || !allDigits(parts.port) || port < 1 || port > maxPort {
-		return configurationError("The base URL port must be from 1 to 65535.")
-	}
-	return nil
-}
-
-// checkPath refuses a base URL without a path, with an empty segment, with a
-// dot segment (written or percent-encoded), or ending in the v1 segment. The
-// SDK appends paths to the base URL by concatenation, never reference
-// resolution, so a dot segment would resolve on the wire to something else.
-func checkPath(candidate, path string) error {
-	if path == "" || path[0] != '/' {
-		return configurationError("The base URL " + candidate + " has no path. Include the API version, for example " + liveBaseURL + ".")
-	}
-	segments := strings.Split(path[1:], "/")
-	if slices.Contains(segments, "") {
-		return configurationError("The base URL has an empty path segment (//).")
-	}
-	decodedPath, err := url.PathUnescape(path)
-	if err != nil {
-		return configurationError("The base URL isn't a valid URL.")
-	}
-	for segment := range strings.SplitSeq(decodedPath[1:], "/") {
-		if segment == "." || segment == ".." {
-			return configurationError("The base URL path must not hold dot segments (. or ..), written or percent-encoded.")
-		}
-	}
+	segments := strings.Split(strings.TrimPrefix(parsed.Path, "/"), "/")
 	if segments[len(segments)-1] == "v1" {
-		return configurationError("The base URL " + candidate + " points at API v1, which this SDK doesn't support. Use /v1.1 instead, for example " + liveBaseURL + ".")
+		return "", configurationError("The base URL " + parsed.String() + " points at API v1, which this SDK doesn't support. Use /v1.1 instead, for example " + liveBaseURL + ".")
 	}
-	return nil
+	return parsed.String(), nil
 }

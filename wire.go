@@ -231,23 +231,16 @@ func (l *int32List) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// resultList is a JSON list of results. bad is set where one item isn't an
-// object or a nested results field isn't a list of objects, which only a v1
-// webhook body refuses.
+// resultList is a JSON list of results; a non-object item is its default.
 type resultList struct {
 	items []wireResult
-	bad   bool
 }
 
 // UnmarshalJSON reads the list and never fails.
 func (l *resultList) UnmarshalJSON(b []byte) error {
-	l.items, l.bad = nil, false
+	l.items = nil
 	trimmed := bytes.TrimSpace(b)
-	if len(trimmed) == 0 || string(trimmed) == "null" {
-		return nil
-	}
-	if trimmed[0] != '[' {
-		l.bad = true
+	if len(trimmed) == 0 || trimmed[0] != '[' {
 		return nil
 	}
 	var items []json.RawMessage
@@ -255,14 +248,9 @@ func (l *resultList) UnmarshalJSON(b []byte) error {
 	l.items = make([]wireResult, len(items))
 	for i, item := range items {
 		item = bytes.TrimSpace(item)
-		if len(item) == 0 || item[0] != '{' {
-			l.bad = true
-			continue
+		if len(item) > 0 && item[0] == '{' {
+			_ = json.Unmarshal(item, &l.items[i])
 		}
-		if err := json.Unmarshal(item, &l.items[i]); err != nil {
-			l.bad = true
-		}
-		l.bad = l.bad || l.items[i].Results.bad
 	}
 	return nil
 }
@@ -289,24 +277,21 @@ type wireQuery struct {
 }
 
 // queryList is the queries field: sent is true when the wire sent a non-null
-// value of any type, and bad records a queries or results value that can't be
-// normalised for a v1 body.
+// value of any type.
 type queryList struct {
 	items []wireQuery
 	sent  bool
-	bad   bool
 }
 
 // UnmarshalJSON reads the list and never fails.
 func (l *queryList) UnmarshalJSON(b []byte) error {
-	l.items, l.sent, l.bad = nil, true, false
+	l.items, l.sent = nil, true
 	trimmed := bytes.TrimSpace(b)
 	if len(trimmed) == 0 || string(trimmed) == "null" {
 		l.sent = false
 		return nil
 	}
 	if trimmed[0] != '[' {
-		l.bad = true
 		return nil
 	}
 	var raw []json.RawMessage
@@ -314,14 +299,9 @@ func (l *queryList) UnmarshalJSON(b []byte) error {
 	l.items = make([]wireQuery, len(raw))
 	for i, item := range raw {
 		item = bytes.TrimSpace(item)
-		if len(item) == 0 || item[0] != '{' {
-			l.bad = true
-			continue
+		if len(item) > 0 && item[0] == '{' {
+			_ = json.Unmarshal(item, &l.items[i])
 		}
-		if err := json.Unmarshal(item, &l.items[i]); err != nil {
-			l.bad = true
-		}
-		l.bad = l.bad || l.items[i].Results.bad
 	}
 	return nil
 }
@@ -580,36 +560,29 @@ func readPage(body []byte, meta *ResponseMeta) (*SearchPage, error) {
 	return &SearchPage{Results: results, Total: wire.Total.n, Page: wire.Page.n, Meta: meta}, nil
 }
 
-// readWebhook decodes an authentic webhook body into its event envelope. A v1
-// body, which has no event_id, is normalised first.
+// errWebhookBody and errWebhookV1 are authentic webhook bodies that can't be
+// decoded; errWebhookV1 marks one created through API v1, with no event_id.
+var (
+	errWebhookBody = errors.New("alsoasked: the webhook body can't be decoded")
+	errWebhookV1   = errors.New("alsoasked: the webhook body was created through API v1")
+)
+
+// readWebhook decodes an authentic webhook body into its event envelope. A
+// body without event_id is a search created through API v1 and is refused.
 func readWebhook(raw []byte) (*WebhookEvent, error) {
 	var wire wireWebhook
 	if err := decodeJSONBody(raw, &wire); err != nil {
 		return nil, errWebhookBody
 	}
-	if !wire.ID.ok || (wire.EventID.present && !wire.EventID.isString) {
+	if !wire.EventID.present {
+		return nil, errWebhookV1
+	}
+	if !wire.ID.ok || !wire.EventID.isString {
 		return nil, errWebhookBody
 	}
-	v1 := !wire.EventID.present
-	var (
-		queries []Query
-		sent    bool
-		err     error
-	)
-	if v1 {
-		queries, sent, err = v1Normalised(&wire, raw)
-	} else {
-		queries, sent = mapQueries(wire.Queries.items), wire.Queries.sent
-	}
+	search, err := wire.build(nil, mapQueries(wire.Queries.items), wire.Queries.sent)
 	if err != nil {
-		return nil, err
-	}
-	search, err := wire.build(nil, queries, sent)
-	if err != nil {
-		return nil, err
-	}
-	if v1 {
-		return &WebhookEvent{Format: WebhookFormatV1, Search: *search}, nil
+		return nil, errWebhookBody
 	}
 	eventID := wire.EventID.text
 	event := &WebhookEvent{Format: WebhookFormatV11, EventID: &eventID, Search: *search}

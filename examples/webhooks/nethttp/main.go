@@ -24,8 +24,6 @@ func main() {
 		port = "3000"
 	}
 
-	// The searches this app started: only a version 1 webhook body needs them (see the handler).
-	startedHere := func(string) bool { return false }
 	// A buffered channel stands in for your job queue.
 	jobs := make(chan string, 1000)
 	go func() {
@@ -35,17 +33,16 @@ func main() {
 	}()
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /webhooks/alsoasked", webhookHandler(client, signingKey, startedHere, jobs))
+	mux.HandleFunc("POST /webhooks/alsoasked", webhookHandler(client, signingKey, jobs))
 	server := &http.Server{Addr: "127.0.0.1:" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(server.ListenAndServe())
 }
 
 // snippet:start webhooks_nethttp helper.verifyWebhook.request
 
-// webhookHandler verifies a delivery and queues its search ID on jobs. startedHere reports whether this app started
-// a search.
+// webhookHandler verifies a delivery and queues its search ID on jobs.
 func webhookHandler(
-	client *alsoasked.Client, signingKey string, startedHere func(searchID string) bool, jobs chan<- string,
+	client *alsoasked.Client, signingKey string, jobs chan<- string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// net/http sets no body limit; VerifyWebhookRequest reads at most 1 GiB (WithMaxBodyBytes changes it).
@@ -54,15 +51,9 @@ func webhookHandler(
 			w.WriteHeader(webhookErrorStatus(err))
 			return
 		}
-		// One signing key signs live and sandbox: ignore the other environment's events. A version 1 body has no
-		// environment, so accept it only for a search this app started.
-		var ours bool
-		if event.Environment == nil {
-			ours = startedHere(event.Search.ID)
-		} else {
-			ours = *event.Environment == client.Environment()
-		}
-		if !ours {
+		// One signing key signs live and sandbox: ignore the other environment's events, and any with no
+		// environment.
+		if event.Environment == nil || *event.Environment != client.Environment() {
 			w.WriteHeader(http.StatusOK)
 			return
 		}

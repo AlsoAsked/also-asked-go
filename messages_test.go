@@ -192,7 +192,7 @@ func TestWebhookErrorsHaveMessages(t *testing.T) {
 	}
 	mustContain(t, (&WebhookBodyTooLargeError{MaxBodyBytes: 1024}).Error(), "1024 bytes", "WithMaxBodyBytes")
 	mustContain(t, (&WebhookMalformedBodyError{}).Error(), "authentic")
-	if !errHeadersTimeout.Timeout() || errHeadersTimeout.Error() == "" {
+	if !errBodyTimeout.Timeout() || errBodyTimeout.Error() == "" {
 		t.Error("the time-limit cause is wrong")
 	}
 }
