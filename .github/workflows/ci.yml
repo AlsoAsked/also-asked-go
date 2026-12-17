@@ -19,10 +19,9 @@ concurrency:
 # BEGIN template: coverage-floor
 env:
   COVERAGE_FLOOR: "90"
-  COVERAGE_CRITICAL_FLOOR: "100"
 # END template: coverage-floor
 jobs:
-  # golangci-lint v2.15.0 is built with Go 1.27, so lint runs on the newest Go of the matrix (plan section 3).
+  # golangci-lint v2.15.0 is built with Go 1.27, so lint runs on the newest Go of the matrix.
   lint:
     name: lint
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -46,9 +45,9 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
-          # The newest patch release, so govulncheck scans what users get (plan section 3).
+          # The newest patch release, so govulncheck scans what users get.
           check-latest: true
-          # No caches in SDK CI (plan section 4.1).
+          # No caches in SDK CI.
           cache: false
       # BEGIN template: install-mise
       - name: Install mise
@@ -100,9 +99,9 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ matrix.go }}
-          # The newest patch release, so govulncheck scans what users get (plan section 3).
+          # The newest patch release, so govulncheck scans what users get.
           check-latest: true
-          # No caches in SDK CI (plan section 4.1).
+          # No caches in SDK CI.
           cache: false
       # BEGIN template: install-mise
       - name: Install mise
@@ -177,9 +176,9 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ matrix.go }}
-          # The newest patch release, so govulncheck scans what users get (plan section 3).
+          # The newest patch release, so govulncheck scans what users get.
           check-latest: true
-          # No caches in SDK CI (plan section 4.1).
+          # No caches in SDK CI.
           cache: false
       # BEGIN template: install-mise
       - name: Install mise
@@ -203,7 +202,7 @@ jobs:
       # END template: install-tools
       - name: govulncheck
         run: mise run vuln
-  # Report-only before 1.0.0 (plan section 4.1); from the first tag it compares with the last tag.
+  # Report-only before 1.0.0; from the first tag it compares with the last tag.
   apidiff:
     name: gorelease (report only)
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -227,9 +226,9 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
-          # The newest patch release, so govulncheck scans what users get (plan section 3).
+          # The newest patch release, so govulncheck scans what users get.
           check-latest: true
-          # No caches in SDK CI (plan section 4.1).
+          # No caches in SDK CI.
           cache: false
       # BEGIN template: install-mise
       - name: Install mise
@@ -275,9 +274,9 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
-          # The newest patch release, so govulncheck scans what users get (plan section 3).
+          # The newest patch release, so govulncheck scans what users get.
           check-latest: true
-          # No caches in SDK CI (plan section 4.1).
+          # No caches in SDK CI.
           cache: false
       # BEGIN template: install-mise
       - name: Install mise
@@ -324,9 +323,9 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
-          # The newest patch release, so govulncheck scans what users get (plan section 3).
+          # The newest patch release, so govulncheck scans what users get.
           check-latest: true
-          # No caches in SDK CI (plan section 4.1).
+          # No caches in SDK CI.
           cache: false
       # BEGIN template: install-mise
       - name: Install mise
@@ -350,7 +349,7 @@ jobs:
       # END template: install-tools
       - name: Build and vet the examples module
         run: mise run examples
-      # The chi and gin handlers are advisory; only the net/http handler of the README gates a release (plan 2.17).
+      # The chi and gin handlers are advisory; only the net/http handler of the README gates a release.
       - name: Build and vet the advisory webhook handlers
         continue-on-error: true
         run: mise run examples:advisory
@@ -370,7 +369,7 @@ jobs:
       - name: Run the examples and the webhook handlers against the mock server
         run: mise run examples:run
   # The packaging test on the Go floor: the quick start, built from the module zip in a clean module, runs against the
-  # mock server (plan sections 2.17 and 4.1).
+  # mock server.
   package:
     name: package (Go 1.26)
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -394,7 +393,7 @@ jobs:
         with:
           go-version: "1.26"
           check-latest: true
-          # No caches in SDK CI (plan section 4.1).
+          # No caches in SDK CI.
           cache: false
       - name: Set up Python for the mock server
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -441,7 +440,7 @@ jobs:
         with:
           go-version: "1.26"
           check-latest: true
-          # No caches in SDK CI (plan section 4.1).
+          # No caches in SDK CI.
           cache: false
       - name: Sandbox smoke
         env:

@@ -60,7 +60,7 @@ jobs:
         with:
           go-version: "1.27"
           check-latest: true
-          # No caches in SDK CI (plan section 4.1).
+          # No caches in SDK CI.
           cache: false
       # BEGIN template: install-mise
       - name: Install mise

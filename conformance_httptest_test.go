@@ -220,7 +220,7 @@ func abortConnection(w http.ResponseWriter) {
 	_ = conn.Close()
 }
 
-// TestConformanceThroughAnHTTPTestServer is the extra pass of plan section 3:
+// TestConformanceThroughAnHTTPTestServer is an extra pass:
 // every scenario that the socket pass runs, served by a Go [httptest.Server]
 // with the in-process matcher as its handler, in every matrix cell. It is not
 // reported in the results file.

@@ -1,5 +1,5 @@
 // Command runexamples runs the examples of the nested examples module
-// against the conformance mock server and checks them (plan section 2.17).
+// against the conformance mock server and checks them.
 //
 // Each runnable example gets an example session of the mock server, runs
 // with ALSOASKED_BASE_URL set to the session's base URL, and must exit 0
@@ -15,11 +15,10 @@
 //
 // With -advisory chi,gin a failure of those handlers is reported, with a
 // GitHub warning annotation, but doesn't fail the run: only the net/http
-// handler of the README gates (plan section 2.17).
+// handler of the README gates.
 //
 // With -package it runs only the quick start, built the way a user of the
-// module builds it: from the module zip, in a clean consumer module (the
-// packaging test of plan section 4.1).
+// module builds it: from the module zip, in a clean consumer module.
 package main
 
 import (

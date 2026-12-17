@@ -1,4 +1,4 @@
-# golangci-lint v2 configuration: research/go.md section 8 as written, with the changes plan section 3 lists
+# golangci-lint v2 configuration:
 # (gofumpt balance-calls on, misspell off because typos covers spelling, revive exported with checkPrivateReceivers
 # and checkPublicInterface, godoclint default all, generated files checked).
 version: "2"
@@ -70,12 +70,12 @@ linters:
     - usetesting
     - wastedassign
     - whitespace
-  # Turned off, with reasons (research/go.md section 8): exhaustruct (the zero value is the default), varnamelen,
+  # Turned off, with reasons: exhaustruct (the zero value is the default), varnamelen,
   # wsl and nlreturn (style noise), lll (gofumpt plus long URLs), mnd (HTTP and time literals), gochecknoglobals
   # (the sentinels and known-value tables are globals by design), wrapcheck (internal helpers wrap at the
   # boundary), err113 (fmt.Errorf("%w: ...") is the pattern; errorlint covers comparisons), testpackage (both
   # internal and _test packages), funlen and cyclop (gocognit is enough), fieldalignment (field order follows the
-  # API docs), misspell (typos covers spelling, plan section 3).
+  # API docs), misspell (typos covers spelling).
   settings:
     depguard:
       rules:
@@ -166,7 +166,7 @@ linters:
           json: snake
   exclusions:
     warn-unused: true
-    # Generated files are linted too, so godoclint checks locales_gen.go (plan section 3).
+    # Generated files are linted too, so godoclint checks locales_gen.go.
     generated: disable
     presets: [std-error-handling]
     rules:

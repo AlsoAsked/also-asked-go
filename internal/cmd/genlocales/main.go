@@ -1,5 +1,5 @@
 // Command genlocales writes locales_gen.go, the Language and Region constants,
-// from the conformance repo's spec/locales.json (plan section 2.4). Run it
+// from the conformance repo's spec/locales.json. Run it
 // through go generate from the module root; -check fails when the committed
 // file differs.
 package main

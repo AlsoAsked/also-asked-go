@@ -11,8 +11,8 @@ import (
 
 // TestExportedNamesHaveDocComments fails for any exported identifier, and any
 // exported field of an exported type, without a doc comment, in every non-test
-// file of the shipped packages, generated files included (plan section 3:
-// struct fields have no linter, and revive skips generated files).
+// file of the shipped packages, generated files included: struct fields have
+// no linter, and revive skips generated files.
 func TestExportedNamesHaveDocComments(t *testing.T) {
 	t.Parallel()
 	for _, dir := range []string{".", "alsoaskedtest"} {
