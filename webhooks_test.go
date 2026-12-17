@@ -26,6 +26,9 @@ func TestSignedSampleBodyVerifies(t *testing.T) {
 		*event.Environment != alsoasked.EnvironmentLive || !event.Search.IsComplete() {
 		t.Fatalf("event = %+v, err = %v", event, err)
 	}
+	if event.EventID != "k3N8y7xBDvJMlXgy19pzKr14jGZamoQg" {
+		t.Fatalf("event ID = %q", event.EventID)
+	}
 	// The helper returns a new copy each time.
 	body[0] = 'x'
 	if alsoaskedtest.SampleWebhookBody()[0] != '{' {

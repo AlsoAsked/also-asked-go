@@ -45,8 +45,8 @@ func webhookHandler(
 	client *alsoasked.Client, signingKey string, jobs chan<- string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// net/http sets no body limit; VerifyWebhookRequest reads at most 32 MiB (WithMaxBodyBytes changes it).
-		event, err := alsoasked.VerifyWebhookRequest(r, signingKey)
+		// net/http sets no body limit. Large searches can be hundreds of MB, so raise the SDK's 32 MiB default cap.
+		event, err := alsoasked.VerifyWebhookRequest(r, signingKey, alsoasked.WithMaxBodyBytes(1<<30))
 		if err != nil {
 			w.WriteHeader(webhookErrorStatus(err))
 			return

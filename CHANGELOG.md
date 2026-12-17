@@ -6,6 +6,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-17
+
 The first release of the AlsoAsked Go client, version 1.0.0.
 
 ### Added
@@ -21,7 +23,7 @@ The first release of the AlsoAsked Go client, version 1.0.0.
   inactivity limit after the headers.
 - Per-call `WithCallRequestTimeout`, `WithCallMaxRetries` and `WithCallMaxRetryWait` overrides, and `WithWaitTimeout`
   on the wait calls.
-- Automatic retries for no response, 5xx and 429 responses, idempotency keys for search creation, and
+- Automatic retries for no response, 5xx (except 525 and 526) and 429 responses, idempotency keys for search creation, and
   `SearchOutcomeUnknownError` carrying the inputs to resend safely.
 - Default clients share `http.DefaultTransport`; `WithHTTPClient` accepts your own `*http.Client`.
 - `WithLogger` takes a `*slog.Logger` and logs request diagnostics at debug level.

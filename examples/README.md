@@ -64,8 +64,9 @@ To run one by hand, set the environment variables its row names (usually `ALSOAS
 Each answers 401 to `*WebhookVerificationError`, a 2xx and a log line to `*WebhookMalformedBodyError` and 413 to
 `*WebhookBodyTooLargeError`, ignores an event from the other environment, queues `event.Search.ID` and reads its key
 from `ALSOASKED_WEBHOOK_SIGNING_KEY`. None of the three frameworks sets a default body limit, so the SDK's own applies:
-`VerifyWebhookRequest` reads at most 32 MiB, and `WithMaxBodyBytes` changes it. Each has a `main_test.go` that delivers
-a valid, a tampered, a stale, an other-environment, an empty and a malformed event with `alsoaskedtest`. Run a handler
+each handler raises its 32 MiB default to 1 GiB with `WithMaxBodyBytes` to accept large searches. Each has a
+`main_test.go` that delivers a valid, a tampered, a stale, an other-environment, an empty and a malformed event with
+`alsoaskedtest`. Run a handler
 with `ALSOASKED_API_KEY`, `ALSOASKED_WEBHOOK_SIGNING_KEY` and, to change the port 3000, `PORT` set.
 
 | Example | Shows | Run |

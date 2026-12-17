@@ -288,7 +288,7 @@ func ExampleVerifyWebhook() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(*event.EventID, event.Search.ID)
+	fmt.Println(event.EventID, event.Search.ID)
 	// Output: k3N8y7xBDvJMlXgy19pzKr14jGZamoQg k3N8y7xBDvJMlXgY6JpzKr14jGZamoQg
 }
 

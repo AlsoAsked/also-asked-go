@@ -148,7 +148,7 @@ func Run(t *testing.T, newHandler Constructor) {
 		request := httptest.NewRequestWithContext(
 			t.Context(), http.MethodPost, Path, strings.NewReader(""),
 		)
-		request.ContentLength = 32<<20 + 1
+		request.ContentLength = 1<<30 + 1
 		request.Header = alsoaskedtest.SignWebhookForTesting(body, SigningKey, time.Now())
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, request)

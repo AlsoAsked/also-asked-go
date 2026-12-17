@@ -155,8 +155,8 @@ func webhookHandler(
 	client *alsoasked.Client, signingKey string, jobs chan<- string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// net/http sets no body limit; VerifyWebhookRequest reads at most 32 MiB (WithMaxBodyBytes changes it).
-		event, err := alsoasked.VerifyWebhookRequest(r, signingKey)
+		// net/http sets no body limit. Large searches can be hundreds of MB, so raise the SDK's 32 MiB default cap.
+		event, err := alsoasked.VerifyWebhookRequest(r, signingKey, alsoasked.WithMaxBodyBytes(1<<30))
 		if err != nil {
 			w.WriteHeader(webhookErrorStatus(err))
 			return
@@ -203,6 +203,9 @@ func webhookErrorStatus(err error) int {
   log line, and a `*alsoasked.WebhookBodyTooLargeError` with 413, as the handler does.
 - Events can arrive when a search is created, when it starts and when it finishes, and one can be delivered more than
   once. Make the job safe to repeat: fetch the search with `GetSearch` and check `IsComplete()`.
+- A delivery can be hundreds of megabytes: a 1,000-term depth-3 search is about 250 MB. The handler above raises the
+  SDK's 32 MiB default cap to 1 GiB with `alsoasked.WithMaxBodyBytes`; raise it further for larger searches, or pass
+  `SearchOptions{NotifyWebhooks: new(false)}` and collect them with `GetSearch`.
 - One signing key signs live and sandbox events: ignore the other environment.
 
 The same handler on [chi](examples/webhooks/chi/main.go) and [gin](examples/webhooks/gin/main.go). If you have already
@@ -362,7 +365,7 @@ event, err := alsoasked.VerifyWebhook(body, headers, "a-test-signing-key")
 if err != nil {
 	log.Fatal(err)
 }
-fmt.Printf("Event %s for search %s\n", *event.EventID, event.Search.ID)
+fmt.Printf("Event %s for search %s\n", event.EventID, event.Search.ID)
 ```
 
 ## More

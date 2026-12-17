@@ -320,7 +320,7 @@ type ResponseMeta struct {
 type WebhookEvent struct {
 	// EventID identifies the event; the same on every retry of a delivery, so
 	// deduplicate on it.
-	EventID *string `json:"event_id,omitzero"`
+	EventID string `json:"event_id"`
 	// Format is the body format, v1.1. The SDK derives it, so its JSON name is the
 	// SDK's own.
 	Format WebhookFormat `json:"format"`

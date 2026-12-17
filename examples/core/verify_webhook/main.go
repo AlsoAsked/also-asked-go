@@ -39,7 +39,7 @@ func handle(rawBody []byte, headers http.Header, signingKey string, appEnvironme
 		fmt.Println("Ignored an event from", *event.Environment)
 		return http.StatusOK
 	}
-	fmt.Printf("Event %s for search %s\n", *event.EventID, event.Search.ID)
+	fmt.Printf("Event %s for search %s\n", event.EventID, event.Search.ID)
 	return http.StatusOK
 }
 

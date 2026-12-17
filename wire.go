@@ -9,9 +9,10 @@ import (
 )
 
 // The wire types below are what the API's JSON is decoded into with
-// encoding/json, before it is mapped once to the public models. Each field
-// uses a lenient type whose UnmarshalJSON never fails, so a wrong-typed field
-// decodes as if it were missing and the rest of the body still decodes.
+// encoding/json, before it is mapped once to the public models. Fields with
+// custom types use a lenient UnmarshalJSON that never fails; plain fields rely
+// on decodeJSONBody treating *json.UnmarshalTypeError as a missing value, so
+// the rest of the body still decodes.
 
 // unmarshalString reads a JSON string.
 func unmarshalString(b []byte) (string, bool) {
@@ -473,8 +474,7 @@ func readWebhook(raw []byte) (*WebhookEvent, error) {
 	if err != nil {
 		return nil, errWebhookBody
 	}
-	eventID := wire.EventID.text
-	event := &WebhookEvent{Format: WebhookFormatV11, EventID: &eventID, Search: *search}
+	event := &WebhookEvent{Format: WebhookFormatV11, EventID: wire.EventID.text, Search: *search}
 	if wire.EventType.ok {
 		eventType := WebhookEventType(wire.EventType.s)
 		event.Type = &eventType

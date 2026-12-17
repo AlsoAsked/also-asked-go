@@ -138,9 +138,10 @@ type runner struct {
 	random       func() float64
 	overrun      time.Duration
 
-	mu     sync.Mutex
-	steps  map[string]*stepOutcome
-	failed []string
+	mu           sync.Mutex
+	steps        map[string]*stepOutcome
+	failed       []string
+	loggerCalled bool
 }
 
 const inProcessMockBase = "http://127.0.0.1/s/inprocess"

@@ -73,7 +73,7 @@ func main() {
 			log.Fatal(err)
 		}
 		// A handler set up for the sandbox ignores this live event: compare event.Environment.
-		fmt.Printf("%s: %s from %s\n", delivery.label, *event.EventID, *event.Environment)
+		fmt.Printf("%s: %s from %s\n", delivery.label, event.EventID, *event.Environment)
 	}
 }
 
