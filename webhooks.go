@@ -53,7 +53,7 @@ func VerifyWebhook(
 }
 
 // VerifyWebhookRequest checks r's headers in the order [VerifyWebhook] does,
-// then reads the body under the body cap ([WithMaxBodyBytes], 1 GiB by
+// then reads the body under the body cap ([WithMaxBodyBytes], 32 MiB by
 // default) and verifies the signature, as [VerifyWebhook] does. A missing or
 // malformed header, or a timestamp outside the tolerance, is returned before
 // the body is read. Past the cap it stops reading and returns a

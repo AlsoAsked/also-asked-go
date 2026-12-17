@@ -12,8 +12,10 @@ import (
 // errDecode is a complete body that doesn't decode to the model the call needs.
 var errDecode = errors.New("alsoasked: the body doesn't decode")
 
-// decodeJSONBody decodes one complete JSON body into value. A body that is
-// empty, isn't UTF-8 or isn't one complete JSON value is a decode error.
+// decodeJSONBody decodes one complete JSON object body into value. A body that
+// is empty, isn't UTF-8, isn't one complete JSON object value or is trailing
+// data is a decode error. A wrong-typed field or list item is lenient: the
+// standard decoder leaves it at its zero value and keeps decoding the rest.
 func decodeJSONBody(body []byte, value any) error {
 	if len(body) == 0 {
 		return errors.Join(errDecode, errors.New("empty body"))
@@ -21,7 +23,13 @@ func decodeJSONBody(body []byte, value any) error {
 	if !utf8.Valid(body) {
 		return errors.Join(errDecode, errors.New("body isn't UTF-8"))
 	}
+	if !isJSONObject(body) {
+		return errors.Join(errDecode, errors.New("body isn't a JSON object"))
+	}
 	if err := json.Unmarshal(body, value); err != nil {
+		if _, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+			return nil
+		}
 		return errors.Join(errDecode, err)
 	}
 	return nil
@@ -126,31 +134,14 @@ type wireFieldError struct {
 	Message optText `json:"message"`
 }
 
-// wireFieldErrors decodes an errors array leniently: a wrong-typed list is
-// empty and a wrong-typed item is its default.
-type wireFieldErrors []wireFieldError
-
-// UnmarshalJSON reads the array and never fails.
-func (l *wireFieldErrors) UnmarshalJSON(b []byte) error {
-	*l = nil
-	trimmed := bytes.TrimSpace(b)
-	if len(trimmed) == 0 || trimmed[0] != '[' {
-		return nil
-	}
-	var items []wireFieldError
-	_ = json.Unmarshal(trimmed, &items)
-	*l = items
-	return nil
-}
-
 // wireErrorBody is the typed error body: its status, message, field errors,
 // Cloudflare error code and body Ray ID.
 type wireErrorBody struct {
-	Status    errorStatus     `json:"status"`
-	Message   optText         `json:"message"`
-	Errors    wireFieldErrors `json:"errors"`
-	ErrorCode errorCode       `json:"error_code"`
-	RayID     optText         `json:"ray_id"`
+	Status    errorStatus      `json:"status"`
+	Message   optText          `json:"message"`
+	Errors    []wireFieldError `json:"errors"`
+	ErrorCode errorCode        `json:"error_code"`
+	RayID     optText          `json:"ray_id"`
 }
 
 // typedBody is an error body read leniently, parsed once.
@@ -165,15 +156,12 @@ type typedBody struct {
 	hasErrorCode bool
 	rayID        string
 	hasRayID     bool
-	fieldErrors  wireFieldErrors
+	fieldErrors  []wireFieldError
 }
 
 // readTypedBody reads an error body. Anything that isn't a JSON object is an
 // empty body.
 func readTypedBody(body []byte) *typedBody {
-	if !isJSONObject(body) {
-		return &typedBody{}
-	}
 	var wire wireErrorBody
 	if err := decodeJSONBody(body, &wire); err != nil {
 		return &typedBody{}
@@ -194,7 +182,7 @@ func readTypedBody(body []byte) *typedBody {
 }
 
 // decodeFieldErrors maps validation field errors to the public model.
-func decodeFieldErrors(wire wireFieldErrors) []FieldError {
+func decodeFieldErrors(wire []wireFieldError) []FieldError {
 	out := make([]FieldError, len(wire))
 	for i, item := range wire {
 		out[i] = FieldError{Field: item.Field.ptr(), Message: item.Message.s}

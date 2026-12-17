@@ -167,7 +167,7 @@ func TestModelDecodersMatchManifestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	event := &WebhookEvent{Format: WebhookFormatV11}
-	fieldErrors := decodeFieldErrors(wireFieldErrors{{}})
+	fieldErrors := decodeFieldErrors([]wireFieldError{{}})
 	defaults := map[string]any{
 		"Search":        search,
 		"SearchSummary": &pageWithResult.Results[0],

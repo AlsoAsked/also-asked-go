@@ -253,6 +253,59 @@ func TestQueriesPresenceFollowsTheKeyNotTheType(t *testing.T) {
 	}
 }
 
+// TestWrongTypedListsDecodeLikeBase checks that plain typed slices keep the
+// lenient rule: a wrong-typed list is empty and a wrong-typed item is its
+// default, while the rest of the list still decodes.
+func TestWrongTypedListsDecodeLikeBase(t *testing.T) {
+	t.Parallel()
+	search, err := readSearch([]byte(`{"id":"s","queries":[
+		{"term":"a","results":[
+			{"position":["1",2.5,3],"ai_overview_hrefs":["h",5,true,null,"ok"],
+			 "results":[{"question":"q"},5,{"question":7,"position":[3]}]}
+		]},
+		{"term":"b","results":5}
+	]}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := search.Queries[0], search.Queries[1]
+	if len(first.Results) != 1 || len(second.Results) != 0 {
+		t.Fatalf("results = %d and %d, want 1 and 0", len(first.Results), len(second.Results))
+	}
+	result := first.Results[0]
+	if len(result.Position) != 3 || result.Position[0] != 0 || result.Position[1] != 0 || result.Position[2] != 3 {
+		t.Errorf("position = %v", result.Position)
+	}
+	wantHrefs := []string{"h", "", "", "", "ok"}
+	if len(result.AiOverviewHrefs) != len(wantHrefs) {
+		t.Fatalf("hrefs = %v, want %v", result.AiOverviewHrefs, wantHrefs)
+	}
+	for i := range wantHrefs {
+		if result.AiOverviewHrefs[i] != wantHrefs[i] {
+			t.Errorf("hrefs = %v, want %v", result.AiOverviewHrefs, wantHrefs)
+		}
+	}
+	if len(result.Results) != 3 || result.Results[0].Question != "q" ||
+		result.Results[1].Question != "" || result.Results[2].Question != "" {
+		t.Errorf("nested results = %+v", result.Results)
+	}
+	if got := result.Results[2].Position; len(got) != 1 || got[0] != 3 {
+		t.Errorf("nested position = %v", got)
+	}
+
+	page, err := readPage([]byte(`{"results":5,"terms":5}`), nil)
+	if err != nil || len(page.Results) != 0 {
+		t.Errorf("wrong-typed page lists = %+v, err = %v", page, err)
+	}
+	page, err = readPage([]byte(`{"results":[{"id":"a","terms":["t",7,null]}]}`), nil)
+	if err != nil || len(page.Results) != 1 {
+		t.Fatalf("page = %+v, err = %v", page, err)
+	}
+	if got := page.Results[0].Terms; len(got) != 3 || got[0] != "t" || got[1] != "" || got[2] != "" {
+		t.Errorf("terms = %v", got)
+	}
+}
+
 // TestDecodeRefusesWhatIsNotJSONObjectText checks that the response decoders
 // refuse a body that isn't one complete JSON object.
 func TestDecodeRefusesWhatIsNotJSONObjectText(t *testing.T) {
@@ -268,8 +321,18 @@ func TestDecodeRefusesWhatIsNotJSONObjectText(t *testing.T) {
 		if _, err := readAccount([]byte(body), nil); !errors.Is(err, errDecode) {
 			t.Errorf("%s account: err = %v", name, err)
 		}
+		if _, err := readPage([]byte(body), nil); !errors.Is(err, errDecode) {
+			t.Errorf("%s page: err = %v", name, err)
+		}
 	}
-	if _, err := readWebhook([]byte("\xEF\xBB\xBF{}")); err == nil {
-		t.Error("a webhook body with a BOM decoded")
+	for name, body := range map[string]string{
+		"null": "null", "array": "[]", "trailing value": "{} {}", "trailing garbage": "{}x",
+	} {
+		if _, err := readWebhook([]byte(body)); !errors.Is(err, errWebhookBody) {
+			t.Errorf("webhook %s: err = %v", name, err)
+		}
+	}
+	if _, err := readWebhook([]byte("\xEF\xBB\xBF{}")); !errors.Is(err, errWebhookBody) {
+		t.Errorf("a webhook body with a BOM: err = %v", err)
 	}
 }
