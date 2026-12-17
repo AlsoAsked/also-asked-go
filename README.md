@@ -3,7 +3,6 @@
 The official Go client for the [AlsoAsked API](https://developers.alsoasked.com). Give it a list of terms and get back
 the People Also Ask questions for each one, as a tree of typed structs.
 
-
 ## Install
 
 ```sh
