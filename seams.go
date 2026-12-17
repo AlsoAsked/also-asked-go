@@ -20,11 +20,12 @@ type seams struct {
 	random func() float64
 	// newKey returns a new idempotency key.
 	newKey func() string
-	// bodyInactivityLimit is the longest gap without body bytes.
+	// bodyInactivityLimit is the longest gap without body bytes after the
+	// response headers arrive.
 	bodyInactivityLimit time.Duration
 	// onAttempt, when not nil, is called with the request and each attempt's
-	// time-to-headers limit before the attempt is sent.
-	onAttempt func(req *http.Request, timeToHeaders time.Duration)
+	// total timeout before the attempt is sent.
+	onAttempt func(req *http.Request, attemptTimeout time.Duration)
 }
 
 // realSeams returns the seams of a production client: the wall clock, a timer

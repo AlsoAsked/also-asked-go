@@ -1,6 +1,7 @@
 package alsoasked
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
 )
@@ -39,16 +40,15 @@ func WithBaseURL(baseURL string) ClientOption {
 	}}
 }
 
-// WithRequestTimeout sets each attempt's time limit with the standard request
-// context deadline, covering connection, response headers and body read on
-// the HTTP stack's native timeout; when set, it applies to every request. Body
-// reads also fail after 30 seconds without body bytes. It must be positive:
+// WithRequestTimeout sets each attempt's total time limit with the standard
+// request context deadline: connect, response headers and body read included.
+// When set, it applies to every request. After the response headers arrive,
+// each gap without body bytes also fails after 30 seconds. It must be positive:
 // zero or below is a [*ConfigurationError] from [NewClient]. Default: 130
-// seconds for a synchronous POST /search, 30 seconds for everything else. A
-// value below about 100 seconds makes [Client.PerformSearch] send its POST with
-// async and poll, so even a one-term search that finishes sooner returns at the
-// next poll, 5, 15 or 35 seconds in. [WithCallRequestTimeout] overrides it for
-// one call.
+// seconds for every operation. A value below about 100 seconds makes
+// [Client.PerformSearch] send its POST with async and poll, so even a one-term
+// search that finishes sooner returns at the next poll, 5, 15 or 35 seconds
+// in. [WithCallRequestTimeout] overrides it for one call.
 func WithRequestTimeout(timeout time.Duration) ClientOption {
 	return ClientOption{apply: func(s *settings) {
 		s.requestTimeout, s.requestTimeoutSet = timeout, true
@@ -73,8 +73,8 @@ func WithMaxRetries(maxRetries int) ClientOption {
 // [NewClient]. Polls inside PerformSearch and WaitForSearch
 // wait out a Retry-After up to the wait timeout instead. Default: 60 seconds.
 // [WithCallMaxRetryWait] overrides it for one call.
-// Under the defaults a GET or DELETE request blocks for at most about 2.5
-// minutes to its last response headers, StartSearch about 2.8 minutes, and
+// Under the defaults a GET or DELETE request blocks for at most about 6.8
+// minutes to its last response body, StartSearch about 7 minutes, and
 // PerformSearch is also bounded by its wait timeout.
 func WithMaxRetryWait(wait time.Duration) ClientOption {
 	return ClientOption{apply: func(s *settings) {
@@ -104,11 +104,13 @@ func WithUserAgentSuffix(suffix string) ClientOption {
 	}}
 }
 
-// WithLogger sets a hook for human-readable request diagnostics. The SDK calls
-// it synchronously with one string per request attempt, retry or response; a
-// message never contains the API key or a webhook signing key. Default: none.
-// The hook should not panic; the SDK doesn't catch a panic it raises.
-func WithLogger(logger func(string)) ClientOption {
+// WithLogger sets the [*slog.Logger] that receives request diagnostics. The
+// SDK logs at debug level, with one message per request attempt, retry or
+// response; a message never contains the API key, the webhook signing key,
+// request or response bodies, or header maps. A panic from the logger's
+// handler is caught and dropped, so logging never fails a call. A nil logger
+// logs nothing. Default: none.
+func WithLogger(logger *slog.Logger) ClientOption {
 	return ClientOption{apply: func(s *settings) {
 		s.logger = logger
 	}}
@@ -130,7 +132,7 @@ func (o RequestOption) applyTo(s *callSettings) {
 // callOption is what [Client.PerformSearch] and [Client.WaitForSearch] accept:
 // every [RequestOption] and [WaitOption] satisfies it.
 type callOption interface {
-	applyTo(*callSettings)
+	applyTo(s *callSettings)
 }
 
 // WaitOption is the option type of [WithWaitTimeout], accepted by
@@ -172,10 +174,10 @@ func (s callSettings) waitTimeoutOr(def time.Duration) time.Duration {
 }
 
 // WithCallRequestTimeout overrides [WithRequestTimeout] for one call: it
-// applies to every attempt, retry and poll of the call. It must be positive; a
-// zero or negative value is an [*InvalidArgumentError] naming
-// WithCallRequestTimeout, and nothing is sent. Default: the client's
-// [WithRequestTimeout] or its default.
+// applies to every attempt, retry and poll of the call, each attempt's whole
+// time including its body. It must be positive; a zero or negative value is an
+// [*InvalidArgumentError] naming WithCallRequestTimeout, and nothing is sent.
+// Default: the client's [WithRequestTimeout] or 130 seconds.
 func WithCallRequestTimeout(timeout time.Duration) RequestOption {
 	return RequestOption{apply: func(s *callSettings) {
 		s.requestTimeout, s.requestTimeoutSet = timeout, true
@@ -215,6 +217,8 @@ func WithCallMaxRetryWait(wait time.Duration) RequestOption {
 // [*InvalidArgumentError] and nothing is sent. A value below about 100 seconds
 // makes [Client.PerformSearch] send its POST with async and poll, as a
 // [WithRequestTimeout] does. Default: 20 minutes.
+//
+//nolint:ireturn // WithWaitTimeout returns the exported WaitOption type.
 func WithWaitTimeout(timeout time.Duration) WaitOption {
 	return waitOption{apply: func(s *callSettings) {
 		s.waitTimeout, s.waitTimeoutSet = timeout, true
@@ -273,7 +277,7 @@ type webhookSettings struct {
 // read stops and the call returns a [*WebhookBodyTooLargeError].
 // [VerifyWebhook] has no cap, because the caller already holds the body.
 // [VerifyWebhookRequest] rejects a negative value with an
-// [*InvalidArgumentError]. Default: 1 GiB (1073741824 bytes).
+// [*InvalidArgumentError]. Default: 32 MiB (33554432 bytes).
 func WithMaxBodyBytes(maxBodyBytes int64) WebhookOption {
 	return WebhookOption{apply: func(s *webhookSettings) {
 		s.maxBodyBytes, s.maxBodyBytesSet = maxBodyBytes, true

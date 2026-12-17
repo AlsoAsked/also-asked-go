@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"math"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -92,8 +91,8 @@ func (s *errorStatus) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// errorCode is an error body's error_code, a string or a number in Cloudflare
-// bodies.
+// errorCode is an error body's error_code, a string or an integer in
+// Cloudflare bodies.
 type errorCode struct {
 	text string
 	ok   bool
@@ -113,15 +112,9 @@ func (c *errorCode) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	if trimmed[0] == '-' || (trimmed[0] >= '0' && trimmed[0] <= '9') {
-		var number json.Number
-		if json.Unmarshal(trimmed, &number) == nil {
-			text := number.String()
-			if n, err := strconv.ParseInt(text, 10, 64); err == nil {
-				c.text, c.ok = strconv.FormatInt(n, 10), true
-			} else if f, err := strconv.ParseFloat(text, 64); err == nil &&
-				!math.IsInf(f, 0) && !math.IsNaN(f) {
-				c.text, c.ok = strconv.FormatFloat(f, 'f', -1, 64), true
-			}
+		var n int64
+		if json.Unmarshal(trimmed, &n) == nil {
+			c.text, c.ok = strconv.FormatInt(n, 10), true
 		}
 	}
 	return nil

@@ -1,6 +1,7 @@
 package alsoasked
 
 import (
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -16,12 +17,12 @@ type config struct {
 	apiKey         func() string
 	environment    Environment
 	baseURL        string
-	requestTimeout time.Duration // 0 means unset: the per-request default applies.
+	requestTimeout time.Duration // 0 means unset: the 130-second default applies to every operation.
 	maxRetries     int
 	maxRetryWait   time.Duration
 	userAgent      string
 	httpClient     *http.Client // nil means the SDK's own client.
-	logger         func(string)
+	logger         *slog.Logger
 	seams          seams
 }
 
@@ -40,7 +41,7 @@ type settings struct {
 	maxRetryWaitSet   bool
 	userAgentSuffix   string
 	httpClient        *http.Client
-	logger            func(string)
+	logger            *slog.Logger
 	seams             *seams
 }
 
@@ -100,13 +101,17 @@ func newConfigFromSettings(apiKey string, s *settings) (*config, error) {
 	return cfg, nil
 }
 
-// log passes a diagnostic message to the logger, redacting the API key, when
-// one is set.
+// log passes a diagnostic message to the logger at debug level, redacting the
+// API key, and catches and drops any panic the logger's handler raises.
 func (c *config) log(message string) {
 	if c.logger == nil {
 		return
 	}
-	c.logger(redactSecret(message, c.apiKey()))
+	message = redactSecret(message, c.apiKey())
+	defer func() {
+		_ = recover()
+	}()
+	c.logger.Debug(message)
 }
 
 func (s *settings) validateLimits() error {

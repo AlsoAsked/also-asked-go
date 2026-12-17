@@ -112,8 +112,8 @@ const (
 	// the body and timestamp ("signature_mismatch"); the usual cause is a body that
 	// was parsed and serialised again.
 	WebhookVerificationReasonSignatureMismatch WebhookVerificationReason = "signature_mismatch"
-	// WebhookVerificationReasonTimestampOutsideTolerance means the delivery is
-	// authentic but more than 300 seconds from the local clock
+	// WebhookVerificationReasonTimestampOutsideTolerance means the timestamp is
+	// outside the allowed window: more than 300 seconds from the local clock
 	// ("timestamp_outside_tolerance").
 	WebhookVerificationReasonTimestampOutsideTolerance WebhookVerificationReason = "timestamp_outside_tolerance"
 )

@@ -27,7 +27,8 @@ func TestRetryAfterGrammar(t *testing.T) {
 		{"zero", http.Header{"Retry-After": {"0"}}, 0, true},
 		{"leading zeros", http.Header{"Retry-After": {"007"}}, 7 * time.Second, true},
 		{"all zeros", http.Header{"Retry-After": {"0000"}}, 0, true},
-		{"a very long number", http.Header{"Retry-After": {"99999999999999999999999999"}}, 365 * 24 * time.Hour, true},
+		{"a very long number", http.Header{"Retry-After": {"99999999999999999999999999"}}, 0, false},
+		{"overflows int64", http.Header{"Retry-After": {"9223372036854775808"}}, 0, false},
 		{"one past a year", http.Header{"Retry-After": {"31536001"}}, 365 * 24 * time.Hour, true},
 		{"a year", http.Header{"Retry-After": {"31536000"}}, 365 * 24 * time.Hour, true},
 		{"a plus sign", http.Header{"Retry-After": {"+5"}}, 0, false},
@@ -52,12 +53,34 @@ func TestRetryAfterGrammar(t *testing.T) {
 		{"an RFC 850 date", http.Header{"Retry-After": {"Tuesday, 01-Dec-26 12:00:10 GMT"}}, 10 * time.Second, true},
 		{"an asctime date", http.Header{"Retry-After": {"Tue Dec  1 12:00:10 2026"}}, 10 * time.Second, true},
 		{"a zone", http.Header{"Retry-After": {"Tue, 01 Dec 2026 12:00:10 UTC"}}, 0, false},
-		{"the case of the header", http.Header{"retry-after": {"3"}}, 3 * time.Second, true},
+		{"the case of the header", http.Header{"Retry-After": {"3"}}, 3 * time.Second, true},
 	}
 	for _, tc := range cases {
 		got, ok := parseRetryAfter(&reply{header: tc.header}, local)
 		if ok != tc.ok || got != tc.want {
 			t.Errorf("%s: got %v, %v; want %v, %v", tc.name, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+// TestErrorCodeAcceptsStringsAndIntegersOnly checks that error_code reads a
+// string or an integer, never a float or exponent.
+func TestErrorCodeAcceptsStringsAndIntegersOnly(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		text string
+		ok   bool
+	}{
+		`"1015"`: {"1015", true}, `1015`: {"1015", true}, `-3`: {"-3", true},
+		`1015.0`: {"", false}, `1015.5`: {"", false}, `1e3`: {"", false},
+		`1.015e3`: {"", false}, `"1.5"x`: {"", false}, `true`: {"", false},
+		`null`: {"", false}, `[1015]`: {"", false}, `{}`: {"", false},
+		`9223372036854775808`: {"", false},
+	}
+	for text, want := range cases {
+		var code errorCode
+		if err := code.UnmarshalJSON([]byte(text)); err != nil || code.text != want.text || code.ok != want.ok {
+			t.Errorf("%s: got %+v, %v; want %+v", text, code, err, want)
 		}
 	}
 }

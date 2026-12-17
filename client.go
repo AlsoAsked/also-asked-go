@@ -125,11 +125,11 @@ func (c *Client) ctxBound(ctx context.Context) *bound {
 // newSpec returns a request with the client's limits for whatever the call
 // doesn't override.
 func (c *Client) newSpec(ctx context.Context, method, path string, call callSettings) *requestSpec {
-	timeout, timeoutIsDefault := requestTimeoutOther, true
+	timeout := requestTimeoutDefault
 	if call.requestTimeoutSet {
-		timeout, timeoutIsDefault = call.requestTimeout, false
+		timeout = call.requestTimeout
 	} else if c.cfg.requestTimeout > 0 {
-		timeout, timeoutIsDefault = c.cfg.requestTimeout, false
+		timeout = c.cfg.requestTimeout
 	}
 	maxRetries := c.cfg.maxRetries
 	if call.maxRetriesSet {
@@ -140,21 +140,22 @@ func (c *Client) newSpec(ctx context.Context, method, path string, call callSett
 		maxRetryWait = call.maxRetryWait
 	}
 	return &requestSpec{
-		method:           method,
-		path:             path,
-		requestTimeout:   timeout,
-		timeoutIsDefault: timeoutIsDefault,
-		maxRetries:       maxRetries,
-		maxRetryWait:     maxRetryWait,
-		ctxBound:         c.ctxBound(ctx),
+		method:         method,
+		path:           path,
+		requestTimeout: timeout,
+		maxRetries:     maxRetries,
+		maxRetryWait:   maxRetryWait,
+		ctxBound:       c.ctxBound(ctx),
 	}
 }
 
 // GetAccount returns the account the API key belongs to (GET /account).
 //
-// Worst case under the defaults: about 2.5 minutes to the last response headers
-// (three attempts with backoff or 429 sleeps); reading the body adds time that
-// only the body inactivity limit bounds. Bound the call with ctx.
+// Each attempt has a 130-second total timeout, connect, response headers and
+// body included; gaps without body bytes after the headers are bounded by the
+// 30-second body inactivity limit. Worst case under the defaults: about 6.8
+// minutes to the last response body (three attempts with backoff or 429
+// sleeps). Bound the call with ctx.
 func (c *Client) GetAccount(ctx context.Context, opts ...RequestOption) (*Account, error) {
 	call, err := applyCallOptions(opts)
 	if err != nil {
@@ -173,8 +174,10 @@ func (c *Client) GetAccount(ctx context.Context, opts ...RequestOption) (*Accoun
 // Meta.RateLimit paces a long walk; [Client.IterateSearches] walks the whole
 // history.
 //
-// Worst case under the defaults: about 2.5 minutes to the last response
-// headers. Bound the call with ctx.
+// Each attempt is bounded by the 130-second request timeout, body included, and
+// gaps without body bytes after the headers by the 30-second body inactivity
+// limit. Worst case under the defaults: about 6.8 minutes to the last response
+// body. Bound the call with ctx.
 func (c *Client) ListSearches(ctx context.Context, page, count int, opts ...RequestOption) (*SearchPage, error) {
 	call, err := applyCallOptions(opts)
 	if err != nil {
@@ -214,8 +217,10 @@ func (c *Client) fetchSearches(ctx context.Context, page, count int, call callSe
 // to resume from, and stops. Items carry no Meta: to pace a large walk, use
 // [Client.ListSearches].
 //
-// Worst case under the defaults: about 2.5 minutes to each page's last response
-// headers, and no total bound; bound the walk with ctx.
+// Each attempt is bounded by the 130-second request timeout, body included, and
+// gaps without body bytes after the headers by the 30-second body inactivity
+// limit. Worst case under the defaults: about 6.8 minutes to each page's last
+// response body, and no total bound; bound the walk with ctx.
 func (c *Client) IterateSearches(
 	ctx context.Context, page, count int, opts ...RequestOption,
 ) iter.Seq2[*SearchSummary, error] {
@@ -279,9 +284,10 @@ func (c *Client) iteratePage(ctx context.Context, page, count int, call callSett
 // [*InvalidArgumentError] and sends nothing. A search that isn't in the search
 // history is an [*APIError] matching [ErrNotFound].
 //
-// Worst case under the defaults: about 2.5 minutes to the last response
-// headers. A large search's body can take longer to read, which only ctx
-// bounds.
+// Each attempt is bounded by the 130-second request timeout, the whole body
+// included, and gaps without body bytes after the headers by the 30-second body
+// inactivity limit. Worst case under the defaults: about 6.8 minutes to the
+// last response body. Bound the call with ctx.
 func (c *Client) GetSearch(ctx context.Context, searchID string, opts ...RequestOption) (*Search, error) {
 	call, err := applyCallOptions(opts)
 	if err != nil {
@@ -301,8 +307,10 @@ func (c *Client) GetSearch(ctx context.Context, searchID string, opts ...Request
 // and returns the response's metadata, which callers may ignore. A search that
 // isn't in the search history is an [*APIError] matching [ErrNotFound].
 //
-// Worst case under the defaults: about 2.5 minutes to the last response
-// headers. Bound the call with ctx.
+// Each attempt is bounded by the 130-second request timeout, body included, and
+// gaps without body bytes after the headers by the 30-second body inactivity
+// limit. Worst case under the defaults: about 6.8 minutes to the last response
+// body. Bound the call with ctx.
 func (c *Client) DeleteSearch(ctx context.Context, searchID string, opts ...RequestOption) (*ResponseMeta, error) {
 	call, err := applyCallOptions(opts)
 	if err != nil {
@@ -386,8 +394,10 @@ func (c *Client) PerformSearch(
 // RetryBefore: StartSearch returns the search at once, PerformSearch replays it
 // and waits for it, which is what the error's message advises.
 //
-// Worst case under the defaults: about 2.8 minutes to the last response
-// headers, the 15-second budget of an idempotency_key_in_progress 409 included.
+// Each attempt is bounded by the 130-second request timeout, body included, and
+// gaps without body bytes after the headers by the 30-second body inactivity
+// limit. Worst case under the defaults: about 7 minutes to the last response
+// body, the 15-second budget of an idempotency_key_in_progress 409 included.
 // Any other 409 is never retried. When ctx's deadline ends the call, the error
 // is a [*SearchOutcomeUnknownError] after an ambiguous attempt, or an
 // [*APITimeoutError] otherwise.
@@ -464,9 +474,6 @@ func (c *Client) performOrStart(
 	if wait {
 		// StartSearch has no wait bound: maxRetries, maxRetryWait and its 409 budget bound it.
 		spec.waitBound = waitBound
-		if len(values) == 1 && spec.timeoutIsDefault {
-			spec.requestTimeout = requestTimeoutSyncPost
-		}
 	} else {
 		spec.search.conflictBound = newBound(now, startSearchConflictBudget)
 	}
@@ -481,12 +488,13 @@ func (c *Client) performOrStart(
 	return c.wait(ctx, search.ID, state, waitBound, false, request.call)
 }
 
-// asyncDecider decides whether a POST asks for async: whenever a limit it can
-// read is below the server's synchronous wait plus a margin.
+// asyncDecider decides whether a POST asks for async: whenever the effective
+// request timeout, the remaining wait timeout or the remaining context deadline
+// is below the server's synchronous wait plus a margin.
 func (*Client) asyncDecider(waitBound, ctxBound *bound) func(time.Duration) bool {
 	const threshold = serverSynchronousWait + asyncFirstMargin
-	return func(timeToHeaders time.Duration) bool {
-		return timeToHeaders < threshold || waitBound.remaining() < threshold ||
+	return func(requestTimeout time.Duration) bool {
+		return requestTimeout < threshold || waitBound.remaining() < threshold ||
 			(ctxBound != nil && ctxBound.remaining() < threshold)
 	}
 }

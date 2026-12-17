@@ -92,6 +92,39 @@ func TestWebhookHeadersAreLookedUpWithoutCaseAndTrimmed(t *testing.T) {
 	}
 }
 
+// TestTheOutOfWindowMessageDoesNotCallTheRequestAuthentic checks that an
+// out-of-window timestamp is reported neutrally: the tolerance check runs
+// before the HMAC, so the request hasn't been shown to be authentic.
+func TestTheOutOfWindowMessageDoesNotCallTheRequestAuthentic(t *testing.T) {
+	t.Parallel()
+	message := (&alsoasked.WebhookVerificationError{
+		Reason: alsoasked.WebhookVerificationReasonTimestampOutsideTolerance,
+	}).Error()
+	if strings.Contains(strings.ToLower(message), "authentic") {
+		t.Errorf("message = %q", message)
+	}
+	if !strings.Contains(message, "allowed window") || !strings.Contains(message, "300 seconds") {
+		t.Errorf("message = %q", message)
+	}
+}
+
+// TestTheDefaultWebhookBodyCapIs32MiB checks that the default body cap is
+// 33554432 bytes.
+func TestTheDefaultWebhookBodyCapIs32MiB(t *testing.T) {
+	t.Parallel()
+	const key = "k3y-with-no-hex"
+	body := alsoaskedtest.SampleWebhookBody()
+	headers := alsoaskedtest.SignWebhookForTesting(body, key, time.Now())
+	request := &http.Request{
+		Header: headers, Body: io.NopCloser(bytes.NewReader(nil)), ContentLength: 33554433,
+	}
+	_, err := alsoasked.VerifyWebhookRequest(request, key)
+	tooLarge, ok := errors.AsType[*alsoasked.WebhookBodyTooLargeError](err)
+	if !ok || tooLarge.MaxBodyBytes != 33554432 {
+		t.Errorf("err = %v", err)
+	}
+}
+
 // TestWebhookChecksRunInTheFixedOrder checks that webhook checks run in the
 // fixed order.
 func TestWebhookChecksRunInTheFixedOrder(t *testing.T) {

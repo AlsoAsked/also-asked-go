@@ -99,7 +99,7 @@ func (s *resendServer) serve(conn net.Conn, number int) {
 }
 
 // TestGoResendsAKeyedPostOnceOnADeadKeepAliveConnection is the Go-only test of
-// plan section 2.6 (R3-148): net/http may resend a keyed POST by itself, once,
+// net/http's resend: it may resend a keyed POST by itself, once,
 // when a reused keep-alive connection dies before the first response byte,
 // with the identical body and key. It isn't an SDK attempt, so the SDK sees
 // one attempt and the mock-server runs, whose server closes every
@@ -110,7 +110,11 @@ func TestGoResendsAKeyedPostOnceOnADeadKeepAliveConnection(t *testing.T) {
 	var attempts atomic.Int32
 	set := realSeams()
 	set.onAttempt = func(*http.Request, time.Duration) { attempts.Add(1) }
-	client, err := NewClient(sandboxKey, WithBaseURL("http://"+server.listener.Addr().String()+"/v1.1"), withSeams(set))
+	// A transport of its own keeps the shared default transport's idle pool
+	// from evicting the connection this test reuses.
+	client, err := NewClient(sandboxKey,
+		WithBaseURL("http://"+server.listener.Addr().String()+"/v1.1"),
+		WithHTTPClient(&http.Client{Transport: &http.Transport{}}), withSeams(set))
 	if err != nil {
 		t.Fatal(err)
 	}

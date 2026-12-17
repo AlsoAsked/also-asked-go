@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -129,8 +128,8 @@ func readCapped(r *http.Request, limit int64) ([]byte, error) {
 func declaredBodyLength(r *http.Request) int64 {
 	declared := r.ContentLength
 	if declared < 0 {
-		if value, ok := headerFirstValue(r.Header, "Content-Length"); ok && allDigits(value) {
-			if n, err := strconv.ParseInt(value, 10, 64); err == nil {
+		if values := r.Header.Values("Content-Length"); len(values) > 0 && allDigits(values[0]) {
+			if n, err := strconv.ParseInt(values[0], 10, 64); err == nil {
 				declared = n
 			}
 		}
@@ -236,18 +235,12 @@ func webhookHeader(headers http.Header, name string) (string, bool) {
 	return first, first != ""
 }
 
-// headerFirstValue looks a header up case-insensitively by scanning the keys;
-// it returns the first value of the first key in sorted order that matches.
+// headerFirstValue looks a header up case-insensitively by scanning the keys,
+// as the webhook contract requires for caller-built headers; it returns the
+// first value of the first matching key.
 func headerFirstValue(headers http.Header, name string) (string, bool) {
-	var keys []string
-	for key := range headers {
-		if strings.EqualFold(key, name) {
-			keys = append(keys, key)
-		}
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		if values := headers[key]; len(values) > 0 {
+	for key, values := range headers {
+		if strings.EqualFold(key, name) && len(values) > 0 {
 			return values[0], true
 		}
 	}
