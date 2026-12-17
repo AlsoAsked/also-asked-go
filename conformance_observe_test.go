@@ -1,11 +1,13 @@
 package alsoasked_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -62,29 +64,60 @@ func writeObservationDocument(path string, document jsonObject) error {
 	return nil
 }
 
-// runObservationChecker asks the conformance repository's central checker for
-// the results document of one observations file.
-func runObservationChecker(path string) (jsonObject, error) {
+// checkerRequest sends one JSON-line request to the conformance repository's
+// central checker in its --serve mode and returns the decoded answer. Each
+// request starts a short-lived checker process and closes it with quit.
+func checkerRequest(request jsonObject) (any, error) {
 	command := exec.CommandContext(context.Background(), pythonBinary(), "-I", "-S", //nolint:gosec // The conformance repository's checker with this test's own arguments.
-		filepath.Join(conformanceDir, "tools", "check_observations.py"), path, "--language", languageName)
-	var stdout, stderr bytes.Buffer
-	command.Stdout, command.Stderr = &stdout, &stderr
-	err := command.Run()
+		filepath.Join(conformanceDir, "tools", "check_observations.py"), "--serve", "--language", languageName)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	stdin, err := command.StdinPipe()
 	if err != nil {
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
-			return nil, fmt.Errorf("check_observations.py: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("open check_observations.py stdin: %w", err)
+	}
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("open check_observations.py stdout: %w", err)
+	}
+	if err := command.Start(); err != nil {
+		return nil, fmt.Errorf("start check_observations.py: %w", err)
+	}
+	encoded, encodeErr := json.Marshal(request)
+	if encodeErr != nil {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		return nil, fmt.Errorf("encode the checker request: %w", encodeErr)
+	}
+	if _, writeErr := stdin.Write(append(encoded, '\n')); writeErr != nil {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		return nil, fmt.Errorf("write the checker request: %w: %s", writeErr, strings.TrimSpace(stderr.String()))
+	}
+	reader := bufio.NewReader(stdout)
+	line, readErr := reader.ReadBytes('\n')
+	_, _ = io.WriteString(stdin, "{\"op\":\"quit\"}\n")
+	_ = stdin.Close()
+	if readErr == nil {
+		_, _ = reader.ReadBytes('\n')
+	}
+	waitErr := command.Wait()
+	if readErr != nil {
+		return nil, fmt.Errorf("read the checker answer: %w: %s", readErr, strings.TrimSpace(stderr.String()))
+	}
+	decoded, decodeErr := decodeJSON(line)
+	if decodeErr != nil {
+		return nil, fmt.Errorf("decode the checker answer: %w: %s", decodeErr, strings.TrimSpace(stderr.String()))
+	}
+	if answer := asObject(decoded); answer != nil {
+		if message := asString(answer["error"]); message != "" {
+			return nil, fmt.Errorf("check_observations.py: %s", message)
 		}
 	}
-	decoded, decodeErr := decodeJSON(stdout.Bytes())
-	if decodeErr != nil {
-		return nil, fmt.Errorf("decode check_observations.py output: %w: %s", decodeErr, strings.TrimSpace(stderr.String()))
+	if waitErr != nil {
+		return nil, fmt.Errorf("check_observations.py: %w: %s", waitErr, strings.TrimSpace(stderr.String()))
 	}
-	document := asObject(decoded)
-	if document == nil {
-		return nil, fmt.Errorf("check_observations.py gave no results document: %s", strings.TrimSpace(stderr.String()))
-	}
-	return document, nil
+	return decoded, nil
 }
 
 // checkObservationDocument checks observations with the central checker,
@@ -96,23 +129,20 @@ func checkObservationDocument(
 	if err != nil {
 		return nil, err
 	}
-	path := dumpPath
-	if path == "" {
-		if err := os.MkdirAll(".cache", 0o750); err != nil {
-			return nil, fmt.Errorf("create .cache: %w", err)
+	if dumpPath != "" {
+		if writeErr := writeObservationDocument(dumpPath, document); writeErr != nil {
+			return nil, writeErr
 		}
-		file, createErr := os.CreateTemp(".cache", "observations-*.json")
-		if createErr != nil {
-			return nil, fmt.Errorf("create the observations file: %w", createErr)
-		}
-		path = file.Name()
-		_ = file.Close()
-		defer func() { _ = os.Remove(path) }()
 	}
-	if err := writeObservationDocument(path, document); err != nil {
+	answer, err := checkerRequest(jsonObject{"op": "document", "document": document})
+	if err != nil {
 		return nil, err
 	}
-	return runObservationChecker(path)
+	results := asObject(answer)
+	if results == nil {
+		return nil, errors.New("check_observations.py gave no results document")
+	}
+	return results, nil
 }
 
 // resultFromChecker turns one central-checker result entry into a runResult.

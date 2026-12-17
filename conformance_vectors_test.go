@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -18,17 +17,12 @@ import (
 func TestConformanceCentralCheckerVectors(t *testing.T) {
 	t.Parallel()
 	fixturesAvailable(t)
-	script := `import sys
-sys.path.insert(0, "conformance")
-from tools import checker_vectors
-problems = checker_vectors.check()
-for problem in problems:
-    print(problem)
-raise SystemExit(1 if problems else 0)`
-	command := exec.CommandContext(context.Background(), pythonBinary(), "-I", "-S", "-c", script) //nolint:gosec // The conformance repository's own checker vectors.
-	output, err := command.CombinedOutput()
+	answer, err := checkerRequest(jsonObject{"op": "vectors"})
 	if err != nil {
-		t.Errorf("the central checker disagrees with the checker vectors: %v\n%s", err, output)
+		t.Fatalf("ask the central checker for its vectors: %v", err)
+	}
+	if problems := asStrings(answer); len(problems) > 0 {
+		t.Errorf("the central checker disagrees with the checker vectors: %s", strings.Join(problems, "; "))
 	}
 }
 
