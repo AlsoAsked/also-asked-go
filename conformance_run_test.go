@@ -132,15 +132,22 @@ func (r *runner) injectedClient(kind string) *http.Client {
 	return nil
 }
 
-// panicHandler is a [slog.Handler] whose Handle panics: the throwing logger of
-// logging/throwing-logger.
-type panicHandler struct{}
+// panicHandler is a [slog.Handler] whose Handle records the call and panics:
+// the throwing logger of logging/throwing-logger.
+type panicHandler struct {
+	onCall func()
+}
 
 // Enabled reports that every level is enabled.
 func (panicHandler) Enabled(context.Context, slog.Level) bool { return true }
 
 // Handle panics, as the throwing logger does.
-func (panicHandler) Handle(context.Context, slog.Record) error { panic("throwing logger") }
+func (h panicHandler) Handle(context.Context, slog.Record) error {
+	if h.onCall != nil {
+		h.onCall()
+	}
+	panic("throwing logger")
+}
 
 // WithAttrs returns the same handler.
 func (h panicHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
@@ -192,7 +199,11 @@ func (r *runner) clientOptions() ([]alsoasked.ClientOption, error) {
 		options = append(options, alsoasked.WithHTTPClient(client))
 	}
 	if logger := asString(asObject(asObject(r.scenario["client"])["seams"])["logger"]); logger == "throwing" {
-		options = append(options, alsoasked.WithLogger(slog.New(panicHandler{})))
+		options = append(options, alsoasked.WithLogger(slog.New(panicHandler{onCall: func() {
+			r.mu.Lock()
+			r.loggerCalled = true
+			r.mu.Unlock()
+		}})))
 	}
 	return append(options, alsoasked.SeamOptions(r.seamSet())...), nil
 }
@@ -399,6 +410,11 @@ func (r *runner) observeSteps(client *alsoasked.Client, construct jsonObject) (j
 		"startedAt": startedAt.Seconds(),
 		"elapsed":   elapsed.Seconds(),
 		"keysAsked": r.keys.count(),
+	}
+	if _, ok := asObject(r.expected)["loggerCalled"]; ok {
+		r.mu.Lock()
+		observation["loggerCalled"] = r.loggerCalled
+		r.mu.Unlock()
 	}
 	if construct != nil {
 		observation["construct"] = construct

@@ -238,7 +238,7 @@ func dumpAccount(account *alsoasked.Account) jsonObject {
 
 func dumpEvent(event *alsoasked.WebhookEvent) jsonObject {
 	return jsonObject{
-		"eventId": optionalString(event.EventID), "format": string(event.Format), "type": enumDump(event.Type),
+		"eventId": event.EventID, "format": string(event.Format), "type": enumDump(event.Type),
 		"environment": enumDump(event.Environment), "search": dumpSearch(&event.Search),
 	}
 }

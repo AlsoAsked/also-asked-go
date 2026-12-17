@@ -18,6 +18,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("Event %s for search %s\n", *event.EventID, event.Search.ID)
+	fmt.Printf("Event %s for search %s\n", event.EventID, event.Search.ID)
 	// snippet:end
 }
