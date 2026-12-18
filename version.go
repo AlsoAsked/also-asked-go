@@ -7,7 +7,7 @@ import (
 
 // version is the SDK's version, sent in the User-Agent. The release task checks
 // that it matches the tag.
-const version = "1.0.0"
+const version = "1.0.1"
 
 // userAgent returns the User-Agent every request sends: also-asked-go/<version>
 // (go/<Go version>), then a space and suffix when there is one.
