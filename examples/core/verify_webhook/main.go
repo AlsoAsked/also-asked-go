@@ -35,8 +35,9 @@ func handle(rawBody []byte, headers http.Header, signingKey string, appEnvironme
 	if err != nil {
 		return refused(err)
 	}
-	if event.Environment != nil && *event.Environment != appEnvironment {
-		fmt.Println("Ignored an event from", *event.Environment)
+	// One signing key signs live and sandbox: ignore the other environment's events, and any with no environment.
+	if event.Environment == nil || *event.Environment != appEnvironment {
+		fmt.Println("Ignored an event that is not from", appEnvironment)
 		return http.StatusOK
 	}
 	fmt.Printf("Event %s for search %s\n", event.EventID, event.Search.ID)
