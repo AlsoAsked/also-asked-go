@@ -6,6 +6,10 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ## [Unreleased]
 
+### Fixed
+
+- The webhook verification example ignores an event with no environment, and the testing example no longer assumes one.
+
 ## [1.0.0] - 2026-12-17
 
 ### Added

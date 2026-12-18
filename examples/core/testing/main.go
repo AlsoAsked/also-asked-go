@@ -72,6 +72,10 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
+		if event.Environment == nil {
+			fmt.Printf("%s: %s with no environment\n", delivery.label, event.EventID)
+			continue
+		}
 		// A handler set up for the sandbox ignores this live event: compare event.Environment.
 		fmt.Printf("%s: %s from %s\n", delivery.label, event.EventID, *event.Environment)
 	}
